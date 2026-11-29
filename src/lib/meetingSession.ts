@@ -162,8 +162,15 @@ export async function getMediaDevices() {
 export async function switchCamera(id: string) { await setDevice('video', id) }
 export async function switchMicrophone(id: string) { await setDevice('audio', id) }
 export async function switchAudioOutput(id: string) { localMedia.update(m => ({ ...m, audioOutputDeviceId: id })) }
+export function canShareScreen(): boolean {
+  return typeof globalThis.navigator?.mediaDevices?.getDisplayMedia === 'function'
+}
 export async function startScreenShare(): Promise<boolean> {
   if (changing.has('screen') || get(localMedia).screenSharing) return false
+  if (!canShareScreen()) {
+    meetingError.set('To share your screen, open this meeting in a desktop browser.')
+    return false
+  }
   changing.add('screen')
   const run = generation
   let screen: MediaStream | undefined

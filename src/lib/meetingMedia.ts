@@ -37,6 +37,9 @@ interface Receiver {
 interface EncoderSlot {
   layer: SimulcastLayerName
   trackId: 2 | 3 | 4
+  source: HTMLVideoElement
+  sourceWidth: number
+  sourceHeight: number
   encoder?: VideoEncoder
   canvas: HTMLCanvasElement
   ctx?: CanvasRenderingContext2D | null
@@ -61,11 +64,14 @@ function stopWorklet(node?: AudioWorkletNode) {
   node.disconnect()
 }
 
-function makeSlot(layer: SimulcastLayerName, trackId: 2 | 3 | 4): EncoderSlot {
+function makeSlot(layer: SimulcastLayerName, trackId: 2 | 3 | 4, source: HTMLVideoElement): EncoderSlot {
   const profile = LAYER_PROFILES[layer]
   return {
     layer,
     trackId,
+    source,
+    sourceWidth: 0,
+    sourceHeight: 0,
     canvas: document.createElement('canvas'),
     seq: 0,
     width: profile.maxWidth,
@@ -98,9 +104,9 @@ export class MeetingMedia {
   private cameraVideo = document.createElement('video')
   private screenVideo = document.createElement('video')
   private slots: Record<SimulcastLayerName, EncoderSlot> = {
-    low: makeSlot('low', TRACK_VIDEO_LOW),
-    high: makeSlot('high', TRACK_VIDEO_HIGH),
-    screen: makeSlot('screen', TRACK_SCREEN),
+    low: makeSlot('low', TRACK_VIDEO_LOW, this.cameraVideo),
+    high: makeSlot('high', TRACK_VIDEO_HIGH, this.cameraVideo),
+    screen: makeSlot('screen', TRACK_SCREEN, this.screenVideo),
   }
   private videoTimer?: ReturnType<typeof setTimeout>
   private stopped = false
@@ -346,8 +352,8 @@ export class MeetingMedia {
   }
 
   private slotConfig(slot: EncoderSlot, withSvc = slot.svcL1T2): VideoEncoderConfig {
-    const track = slot.layer === 'screen' ? this.screenTrack : this.cameraTrack
-    const geom = layerVideoGeometry(slot.layer, track?.getSettings(), slot.bitrate)
+    const { videoWidth: width, videoHeight: height } = slot.source
+    const geom = layerVideoGeometry(slot.layer, { width, height }, slot.bitrate)
     return {
       codec: LAYER_PROFILES[slot.layer].codec,
       width: geom.width,
@@ -408,6 +414,8 @@ export class MeetingMedia {
 
   private configureSlot(slot: EncoderSlot) {
     const config = this.slotConfig(slot)
+    slot.sourceWidth = slot.source.videoWidth
+    slot.sourceHeight = slot.source.videoHeight
     slot.width = config.width
     slot.height = config.height
     slot.framerate = config.framerate ?? LAYER_PROFILES[slot.layer].maxFramerate
@@ -458,8 +466,7 @@ export class MeetingMedia {
     let delay = Infinity
     for (const slot of Object.values(this.slots)) {
       if (!slot.encoder || slot.encoder.state !== 'configured' || !this.slotWanted(slot.layer)) continue
-      const source = slot.layer === 'screen' ? this.screenVideo : this.cameraVideo
-      const slotDelay = source.readyState < 2 ? 15 : Math.max(0, slot.nextCaptureAt - now)
+      const slotDelay = slot.source.readyState < 2 ? 15 : Math.max(0, slot.nextCaptureAt - now)
       if (slotDelay < delay) delay = slotDelay
     }
     for (const r of this.receivers.values()) {
@@ -475,6 +482,20 @@ export class MeetingMedia {
     }
   }
 
+  private captureFrame(slot: EncoderSlot, timestamp: number): VideoFrame {
+    const { source, width, height } = slot
+    if (source.videoWidth === width && source.videoHeight === height) {
+      const frame = new VideoFrame(source, { timestamp }) as VideoFrame & { rotation?: number; flip?: boolean }
+      // Only the H.264 bytes travel to peers. A native frame is safe to send
+      // directly when its pixels are already upright.
+      if (frame.rotation === 0 && frame.flip === false) return frame
+      frame.close()
+    }
+    const ctx = slot.ctx ??= slot.canvas.getContext('2d')
+    ctx!.drawImage(source, 0, 0, width, height)
+    return new VideoFrame(slot.canvas, { timestamp })
+  }
+
   private captureDueSlots() {
     if (this.stopped) return
     const now = performance.now()
@@ -482,25 +503,20 @@ export class MeetingMedia {
     for (const slot of Object.values(this.slots)) {
       if (!slot.encoder || slot.encoder.state !== 'configured' || !this.slotWanted(slot.layer)) continue
       if (slot.encoder.encodeQueueSize > 1) continue
-      const source = slot.layer === 'screen' ? this.screenVideo : this.cameraVideo
-      if (source.readyState < 2) continue
+      const source = slot.source
+      if (source.readyState < 2 || !source.videoWidth || !source.videoHeight) continue
       if (slot.nextCaptureAt && now + 1 < slot.nextCaptureAt) continue
+      // A phone can rotate without replacing the camera track.
+      if (source.videoWidth !== slot.sourceWidth || source.videoHeight !== slot.sourceHeight) this.configureSlot(slot)
       const intervalMs = 1000 / Math.max(1, slot.framerate)
       slot.nextCaptureAt = slot.nextCaptureAt && now - slot.nextCaptureAt < intervalMs
         ? slot.nextCaptureAt + intervalMs
         : now + intervalMs
-      let frame: VideoFrame
-      if (source.videoWidth === slot.width && source.videoHeight === slot.height) {
-        frame = new VideoFrame(source, { timestamp })
-      } else {
-        const ctx = slot.ctx ??= slot.canvas.getContext('2d')
-        ctx!.drawImage(source, 0, 0, slot.width, slot.height)
-        frame = new VideoFrame(slot.canvas, { timestamp })
-      }
+      const frame = this.captureFrame(slot, timestamp)
       const keyFrame = slot.forceKey || now - slot.lastKey >= 1000
       if (keyFrame) { slot.forceKey = false; slot.lastKey = now }
-      slot.encoder.encode(frame, { keyFrame })
-      frame.close()
+      try { slot.encoder.encode(frame, { keyFrame }) }
+      finally { frame.close() }
     }
   }
 

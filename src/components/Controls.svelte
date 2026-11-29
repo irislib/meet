@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from 'svelte'
-  import { localMedia, toggleAudio, toggleVideo, toggleScreenShare, getMediaDevices, switchCamera, switchMicrophone, switchAudioOutput, unreadCount, restoreMediaPrefsForMeeting } from '../lib/meetingSession'
+  import { localMedia, toggleAudio, toggleVideo, canShareScreen, toggleScreenShare, getMediaDevices, switchCamera, switchMicrophone, switchAudioOutput, unreadCount, restoreMediaPrefsForMeeting } from '../lib/meetingSession'
 
   const dispatch = createEventDispatcher()
 
@@ -193,17 +193,19 @@
     </div>
 
     <!-- Screen share button -->
-    <button
-      class="w-12 h-12 rounded-full flex items-center justify-center transition-colors"
-      class:bg-primary={$localMedia.screenSharing}
-      class:hover:bg-primary-dark={$localMedia.screenSharing}
-      class:bg-surface-light={!$localMedia.screenSharing}
-      class:hover:bg-surface-lighter={!$localMedia.screenSharing}
-      on:click={handleToggleScreenShare}
-      title={$localMedia.screenSharing ? 'Stop sharing' : 'Share screen'}
-    >
-      <span class="i-carbon-screen text-xl text-white"></span>
-    </button>
+    {#if canShareScreen() || $localMedia.screenSharing}
+      <button
+        class="w-12 h-12 rounded-full flex items-center justify-center transition-colors"
+        class:bg-primary={$localMedia.screenSharing}
+        class:hover:bg-primary-dark={$localMedia.screenSharing}
+        class:bg-surface-light={!$localMedia.screenSharing}
+        class:hover:bg-surface-lighter={!$localMedia.screenSharing}
+        on:click={handleToggleScreenShare}
+        title={$localMedia.screenSharing ? 'Stop sharing' : 'Share screen'}
+      >
+        <span class="i-carbon-screen text-xl text-white"></span>
+      </button>
+    {/if}
 
     <!-- Copy link button -->
     {#if showCopyLink}

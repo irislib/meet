@@ -31,6 +31,14 @@ test.describe('Meeting Creation', () => {
     await expect(page.getByTitle('Share screen')).toBeVisible();
   });
 
+  test('omits the screen share button when display capture is unavailable', async ({ page }) => {
+    await page.evaluate(() => Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: undefined }))
+    await page.getByRole('button', { name: 'Start Meeting' }).click()
+    await expect(page.getByTitle('Leave meeting')).toBeVisible()
+    await expect(page.getByTitle('Share screen')).toHaveCount(0)
+    await expect(page.getByTitle(/Turn on camera/i)).toBeVisible()
+  })
+
   test('can copy meeting link from meeting room', async ({ page }) => {
     // Start a meeting
     await page.getByRole('button', { name: 'Start Meeting' }).click();
