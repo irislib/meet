@@ -28,6 +28,7 @@ export function parseMeetingInput(input: string): Meeting | null {
   let privkeyHex = input.trim()
   if (privkeyHex.includes('#')) privkeyHex = privkeyHex.split('#')[1] || ''
   if (!HEX_KEY_RE.test(privkeyHex)) return null
+  privkeyHex = privkeyHex.toLowerCase()
   try {
     return meetingFromBytes(hexToBytes(privkeyHex), privkeyHex)
   } catch (e) {
@@ -52,5 +53,5 @@ export function isInMeeting(): boolean {
 
 export function leaveMeeting(): void {
   currentMeeting.set(null)
-  history.replaceState(null, '', window.location.pathname + window.location.search)
+  history.replaceState(null, '', window.location.pathname)
 }

@@ -1,12 +1,17 @@
 import {
   FLAG_DISCARDABLE,
+  FLAG_ENCRYPTED,
   FLAG_KEYFRAME,
   TRACK_AUDIO,
   peekCallV4Header,
   roomTagsEqual,
+  trySenderTagFromPeer,
   type CallV4Nack,
   type TrackId,
 } from './callProtocolV4'
+
+const MAX_SUBSCRIPTION_ENTRIES = 64
+const MAX_NACK_PACKETS_PER_SEC = 128
 
 export interface ForwarderSubscriptionEntry {
   senderTag: number
@@ -45,9 +50,8 @@ interface CachedDatagram {
 }
 
 /**
- * Blind selective forwarding unit (SFU) for IC04 datagrams.
- * Holds zero media keys and performs zero decryption/transcoding.
- * Runs identically in a standalone FIPS relay node or embedded in a capable desktop participant.
+ * Embedded pure-P2P selective forwarder for encrypted IC04 datagrams.
+ * Runs inside eligible foreground desktop participants without decrypting or transcoding relayed media.
  */
 export class CallForwarder {
   private readonly roomTag: Uint8Array
@@ -76,6 +80,7 @@ export class CallForwarder {
   private videoQueues = new Map<string, Uint8Array[]>()
   private videoPumping = new Set<string>()
   private lastKeyframeAt = new Map<string, number>()
+  private nackWindows = new Map<string, { windowStart: number; count: number }>()
 
   private metrics: Omit<CallForwarderStats, 'cachePackets' | 'cacheBytes'> = {
     inPackets: 0,
@@ -132,7 +137,7 @@ export class CallForwarder {
     }
 
     const next = new Map<number, Set<TrackId>>()
-    for (const entry of entries) {
+    for (const entry of entries.slice(0, MAX_SUBSCRIPTION_ENTRIES)) {
       const tag = entry.senderTag >>> 0
       if (!entry.tracks.length) continue
       affectedSenders.add(tag)
@@ -163,6 +168,7 @@ export class CallForwarder {
     this.setSubscriptions(subscriberPeer, [])
     this.videoQueues.delete(subscriberPeer)
     this.videoPumping.delete(subscriberPeer)
+    this.nackWindows.delete(subscriberPeer)
   }
 
   private reconcileUpstream(senders: Iterable<number>) {
@@ -220,17 +226,24 @@ export class CallForwarder {
     return true
   }
 
-  /** Answers downstream fragment NACKs directly from local cache without hitting the publisher. */
+  /** Answers rate-limited downstream fragment NACKs directly from local cache without hitting the publisher. */
   async handleNack(subscriberPeer: string, nack: CallV4Nack, now = performance.now()): Promise<number> {
     this.pruneCache(now)
     const route = this.routes.get(`${nack.senderTag >>> 0}:${nack.trackId}`)
     if (!route || !route.has(subscriberPeer)) return 0
+    let window = this.nackWindows.get(subscriberPeer)
+    if (!window || now - window.windowStart >= 1000) {
+      window = { windowStart: now, count: 0 }
+      this.nackWindows.set(subscriberPeer, window)
+    }
     let sent = 0
-    for (const fragIndex of nack.missing) {
+    for (const fragIndex of new Set(nack.missing)) {
+      if (window.count >= MAX_NACK_PACKETS_PER_SEC) break
       const key = `${nack.senderTag >>> 0}:${nack.trackId}:${nack.seq >>> 0}:${fragIndex}`
       const cached = this.cache.get(key)
       if (!cached) continue
       try {
+        window.count++
         await this.sendDatagram(subscriberPeer, cached.payload)
         sent++
         this.metrics.nacksServedLocally++
@@ -243,10 +256,14 @@ export class CallForwarder {
     return sent
   }
 
-  /** Zero-copy blind datagram forwarding with audio priority and discardable-frame dropping. */
+  /** Zero-copy blind datagram forwarding with depth-2 sender binding, encryption check, audio priority, and AQM. */
   async ingestDatagram(fromPeer: string, packet: Uint8Array, now = performance.now()): Promise<number> {
     const header = peekCallV4Header(packet)
     if (!header || !roomTagsEqual(header.roomTag, this.roomTag)) return 0
+    if ((header.flags & FLAG_ENCRYPTED) === 0) return 0
+    // Depth-2 invariant: a participant helper only forwards frames received directly from the sender peer.
+    const ingressTag = trySenderTagFromPeer(fromPeer)
+    if (ingressTag === null || ingressTag !== (header.senderTag >>> 0)) return 0
     this.metrics.inPackets++
     this.metrics.inBytes += packet.byteLength
 
@@ -329,5 +346,6 @@ export class CallForwarder {
     this.videoQueues.clear()
     this.videoPumping.clear()
     this.lastKeyframeAt.clear()
+    this.nackWindows.clear()
   }
 }

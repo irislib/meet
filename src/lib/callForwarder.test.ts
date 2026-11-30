@@ -123,7 +123,7 @@ describe('blind selective forwarder (zero media keys)', () => {
 
     const videoPkts = encodeCallV4({
       roomTag, senderTag: aliceTag, trackId: TRACK_VIDEO_HIGH,
-      flags: FLAG_KEYFRAME, keyEpoch: 1, seq: 10, timestampUs: 1000,
+      flags: FLAG_KEYFRAME | FLAG_ENCRYPTED, keyEpoch: 1, seq: 10, timestampUs: 1000,
       payload: new Uint8Array(2500).fill(3),
     })
     for (const p of videoPkts) await forwarder.ingestDatagram(alicePeer, p, 100)
@@ -147,18 +147,18 @@ describe('blind selective forwarder (zero media keys)', () => {
     sent.length = 0
     stallBob = true
     const delta1 = encodeCallV4({
-      roomTag, senderTag: aliceTag, trackId: TRACK_VIDEO_HIGH, flags: 0,
+      roomTag, senderTag: aliceTag, trackId: TRACK_VIDEO_HIGH, flags: FLAG_ENCRYPTED,
       keyEpoch: 1, seq: 11, timestampUs: 2000, payload: new Uint8Array(200),
     })[0]
     const inflight = forwarder.ingestDatagram(alicePeer, delta1, 900)
     await Promise.resolve()
 
     const discardable = encodeCallV4({
-      roomTag, senderTag: aliceTag, trackId: TRACK_VIDEO_HIGH, flags: FLAG_DISCARDABLE,
+      roomTag, senderTag: aliceTag, trackId: TRACK_VIDEO_HIGH, flags: FLAG_DISCARDABLE | FLAG_ENCRYPTED,
       keyEpoch: 1, seq: 12, timestampUs: 3000, payload: new Uint8Array(200),
     })[0]
     const audio = encodeCallV4({
-      roomTag, senderTag: aliceTag, trackId: TRACK_AUDIO, flags: 0,
+      roomTag, senderTag: aliceTag, trackId: TRACK_AUDIO, flags: FLAG_ENCRYPTED,
       keyEpoch: 1, seq: 1, timestampUs: 3000, payload: new Uint8Array(40),
     })[0]
     await forwarder.ingestDatagram(alicePeer, discardable, 905)
@@ -182,7 +182,6 @@ describe('route-aware P2P topology and helper election', () => {
     uplinkKbps: 20_000,
     mobile: false,
     background: false,
-    dedicated: false,
     maxFanout: 6,
     ...overrides,
   })
@@ -223,15 +222,8 @@ describe('route-aware P2P topology and helper election', () => {
     expect(failover.primary).toBe(route.standby)
   })
 
-  it('prefers dedicated blind forwarders when present and balances listeners across helpers in stage mode', () => {
-    const topo = new CallTopology('listener1')
-    topo.updateCapability(cap('presenter', { uplinkKbps: 10_000, maxFanout: 4 }))
-    topo.updateCapability(cap('sfu1', { dedicated: true, direct: true, uplinkKbps: 500_000, maxFanout: 100 }))
-    topo.updateCapability(cap('desktop1', { uplinkKbps: 50_000, maxFanout: 8 }))
-    expect(topo.mode()).toBe('assisted')
-    expect(topo.routeForSender('presenter', 1).primary).toBe('sfu1')
-
-    // Pure P2P stage mode (no dedicated SFU): 1 presenter + 3 desktop helpers + 15 listeners -> listeners distributed across helpers!
+  it('balances listeners across participant helpers in pure-P2P stage mode', () => {
+    // Pure P2P stage mode: 1 presenter + 3 desktop helpers + 15 listeners -> listeners distributed across helpers!
     const stage = new CallTopology('presenter')
     stage.updateCapability(cap('presenter', { uplinkKbps: 8_000, maxFanout: 4 }))
     for (const h of ['h1', 'h2', 'h3']) stage.updateCapability(cap(h, { uplinkKbps: 50_000, maxFanout: 8 }))

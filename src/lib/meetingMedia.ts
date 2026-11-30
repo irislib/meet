@@ -622,6 +622,12 @@ export class MeetingMedia {
           output: decoded => {
             try {
               if (this.stopped || !this.receivers.has(peer)) return
+              if (
+                decoded.displayWidth <= 0
+                || decoded.displayHeight <= 0
+                || decoded.displayWidth > 3840
+                || decoded.displayHeight > 2160
+              ) return
               if (r.canvas.width !== decoded.displayWidth) r.canvas.width = decoded.displayWidth
               if (r.canvas.height !== decoded.displayHeight) r.canvas.height = decoded.displayHeight
               const ctx = r.ctx ??= r.canvas.getContext('2d')

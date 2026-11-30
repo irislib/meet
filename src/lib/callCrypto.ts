@@ -268,12 +268,37 @@ export class OriginCommitVerifier {
   }
 
   verifyCommit(commit: OriginCommitMessage): OriginVerifyResult {
+    if (
+      !commit
+      || typeof commit !== 'object'
+      || typeof commit.senderTag !== 'number'
+      || !Number.isInteger(commit.senderTag)
+      || typeof commit.sigHex !== 'string'
+      || !Array.isArray(commit.entries)
+    ) {
+      return { ok: false, verified: 0, forged: 0, invalidSignature: true }
+    }
     const xOnly = this.senderKeys.get(commit.senderTag >>> 0)
     if (!xOnly || !commit.entries.length || commit.entries.length > 64) {
       return { ok: false, verified: 0, forged: 0, invalidSignature: true }
     }
+    for (const entry of commit.entries) {
+      if (
+        !entry
+        || typeof entry !== 'object'
+        || !Number.isInteger(entry.trackId) || entry.trackId < 1 || entry.trackId > 4
+        || !Number.isInteger(entry.keyEpoch) || entry.keyEpoch < 0 || entry.keyEpoch > 0xffff
+        || !Number.isInteger(entry.seq) || entry.seq < 0 || entry.seq > 0xffffffff
+        || typeof entry.hashHex !== 'string' || !/^[0-9a-f]{32}$/.test(entry.hashHex)
+      ) {
+        return { ok: false, verified: 0, forged: 0, invalidSignature: true }
+      }
+    }
     let sig: Uint8Array
     try {
+      if (!/^[0-9a-f]{128}$/.test(commit.sigHex)) {
+        return { ok: false, verified: 0, forged: 0, invalidSignature: true }
+      }
       sig = fromHex(commit.sigHex)
       if (sig.length !== 64) return { ok: false, verified: 0, forged: 0, invalidSignature: true }
     } catch {

@@ -43,6 +43,8 @@ export const meetingError = writable('')
 if (typeof window !== 'undefined') participants.subscribe(p => { (window as any).__DEBUG_PARTICIPANTS = p })
 
 const MEDIA_PREFS_KEY = 'iris-meet-media-prefs'
+const MAX_CHAT_MESSAGES = 500
+const CHAT_TIMESTAMP_SKEW_MS = 5 * 60 * 1000
 const seeds = import.meta.env.VITE_FIPS_SEEDS?.split(',').filter(Boolean) ?? ['wss://fips2.iris.to/fips', 'wss://fips1.iris.to/fips']
 let generation = 0
 let active: {
@@ -279,10 +281,8 @@ export async function joinRoom(secret: string) {
     }
   }
   const isMobile = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && typeof window !== 'undefined' && window.innerWidth < 768
-  const urlSfu = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('sfu') : null
-  const dedicatedForwarder = (typeof window !== 'undefined' ? (window as any).__MEETING_DEDICATED_FORWARDER : undefined) || urlSfu || undefined
-  const maxVideoDecoders = (typeof window !== 'undefined' ? (window as any).__MEETING_MAX_VIDEO_DECODERS : undefined) ?? (isMobile ? 4 : 9)
-  const layerRecoveryMs = typeof window !== 'undefined' ? (window as any).__MEETING_LAYER_RECOVERY_MS : undefined
+  const maxVideoDecoders = (import.meta.env.DEV && typeof window !== 'undefined' ? (window as any).__MEETING_MAX_VIDEO_DECODERS : undefined) ?? (isMobile ? 4 : 9)
+  const layerRecoveryMs = import.meta.env.DEV && typeof window !== 'undefined' ? (window as any).__MEETING_LAYER_RECOVERY_MS : undefined
 
   const transport: MeetingTransport = new MeetingTransport(node, encryption.roomPubkey.slice(0, 32), {
     connected(peer) {
@@ -303,8 +303,17 @@ export async function joinRoom(secret: string) {
       if (run !== generation) return
       const sender = findParticipant(get(participants), peer)
       if (!sender) return
-      chatMessages.update(messages => [...messages, { ...message, from: sender.pubkey, fromName: sender.displayName }])
-      unreadCount.update(n => n + 1)
+      const now = Date.now()
+      const scopedId = `${sender.pubkey}:${message.id}`
+      const safeTimestamp = Math.abs(now - message.timestamp) <= CHAT_TIMESTAMP_SKEW_MS ? message.timestamp : now
+      let added = false
+      chatMessages.update(messages => {
+        if (messages.some(existing => existing.id === scopedId)) return messages
+        added = true
+        const next = [...messages, { id: scopedId, text: message.text, timestamp: safeTimestamp, from: sender.pubkey, fromName: sender.displayName }]
+        return next.length > MAX_CHAT_MESSAGES ? next.slice(next.length - MAX_CHAT_MESSAGES) : next
+      })
+      if (added) unreadCount.update(n => n + 1)
     },
     media(peer, frame) { media.receive(peer, frame) },
     keyframe(trackId) { media.requestKeyframe(trackId) },
@@ -314,7 +323,6 @@ export async function joinRoom(secret: string) {
     error: report,
   }, {
     identity: fipsIdentity,
-    dedicatedForwarder,
     maxVideoDecoders,
     mobile: isMobile,
     background: typeof document !== 'undefined' ? document.visibilityState !== 'visible' : false,
@@ -388,7 +396,7 @@ export async function joinRoom(secret: string) {
       peers: () => transport.peerIds(),
       onReady: () => { void sendPresence().catch(() => {}) },
       onEvent: async event => {
-        if (run !== generation || event.created_at < joinedAt) return
+        if (run !== generation || event.created_at < joinedAt || event.pubkey !== encryption.roomPubkey) return
         try {
           const payload = JSON.parse(encryption.decrypt(event.content))
           if (payload.type !== 'fips-presence') return
@@ -403,17 +411,17 @@ export async function joinRoom(secret: string) {
             removeParticipant(existing.fipsPeer)
           }
           if (findParticipant(get(participants), peer)) return
+          // Newcomer initiates FSP hello immediately (N distinct targets -> zero seed
+          // per-target lookup throttling); existing peers fall back with staggered delay.
+          const isInitiator = issuedAt > data.issuedAt || (issuedAt === data.issuedAt && localPeer < peer)
+          const staggerSlot = parseInt(localPeer.slice(2, 6), 16) % 8
+          if (!transport.addPeer(peer, isInitiator ? 0 : 2500 + staggerSlot * 600)) return
           revisions.set(owner, data.issuedAt)
           participants.update(map => new Map(map).set(owner, { pubkey: owner, displayName: data.name, fipsPeer: peer, stream: null, audioEnabled: false, videoEnabled: false, screenSharing: false, connectionState: 'connecting' }))
           addProfileToCache({ pubkey: owner, name: data.name, display_name: data.name })
           // Give one endpoint the first offer. The other can dial on a later
           // heartbeat if the preferred endpoint can only accept connections.
           directAddresses.set(peer, { address: data.address, dialAfter: localPeer < peer ? 0 : performance.now() + 1500 })
-          // Newcomer initiates FSP hello immediately (N distinct targets -> zero seed
-          // per-target lookup throttling); existing peers fall back with staggered delay.
-          const isInitiator = issuedAt > data.issuedAt || (issuedAt === data.issuedAt && localPeer < peer)
-          const staggerSlot = parseInt(localPeer.slice(2, 6), 16) % 8
-          transport.addPeer(peer, isInitiator ? 0 : 2500 + staggerSlot * 600)
           room.discovery?.refreshPeers()
           await media.addPeer(peer)
           if (run === generation) schedulePresence()
@@ -452,7 +460,10 @@ export function sendChatMessage(text: string) {
   if (!current || !active || !text.trim()) return false
   try {
     const message = active.transport.chat(text)
-    chatMessages.update(messages => [...messages, { ...message, from: current.pubkey, fromName: getProfileDisplayName(undefined, current.pubkey, current.displayName) }])
+    chatMessages.update(messages => {
+      const next = [...messages, { ...message, id: `${current.pubkey}:${message.id}`, from: current.pubkey, fromName: getProfileDisplayName(undefined, current.pubkey, current.displayName) }]
+      return next.length > MAX_CHAT_MESSAGES ? next.slice(next.length - MAX_CHAT_MESSAGES) : next
+    })
     return true
   } catch (error) { report(error); return false }
 }

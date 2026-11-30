@@ -3,7 +3,6 @@ import { createNostrIdentitySignerFromSecretKey, createNostrIdentitySignerFromNi
 import { generateSecretKey, getPublicKey, nip19 } from 'nostr-tools'
 import { bytesToHex, hexToBytes } from 'nostr-tools/utils'
 import { writable, get } from 'svelte/store'
-import { setNostrSigner } from './nostr'
 import { saveLocalProfile, clearLocalProfile, getLocalProfile } from './profile'
 
 export interface Identity {
@@ -57,15 +56,16 @@ export function clearStoredIdentity(): void {
 }
 
 function activateIdentity(next: Identity) {
-  setNostrSigner(next.signer)
   identity.set(next)
   if (next.displayName) saveLocalProfile(next.pubkey, next.displayName)
 }
 
 export async function loginWithPrivkey(privkeyHex: string, displayName: string | null = null): Promise<void> {
-  const signer = createNostrIdentitySignerFromSecretKey(hexToBytes(privkeyHex))
+  const normalized = privkeyHex.trim().toLowerCase()
+  if (!/^[0-9a-f]{64}$/.test(normalized)) throw new Error('Invalid secret key')
+  const signer = createNostrIdentitySignerFromSecretKey(hexToBytes(normalized))
   const pubkey = await signer.getPublicKey()
-  activateIdentity({ pubkey, signer, displayName, isNip07: false, canCopySecretKey: saveIdentity(privkeyHex) })
+  activateIdentity({ pubkey, signer, displayName, isNip07: false, canCopySecretKey: saveIdentity(normalized) })
 }
 
 function activateRemoteSigner(session: BrowserSignerSession, displayName: string | null): void {
@@ -84,7 +84,6 @@ export async function loginWithNip07(displayName: string | null = null): Promise
   if (!window.nostr) throw new Error('No NIP-07 extension found')
   const signer = createNostrIdentitySignerFromNip07(window.nostr)
   const pubkey = await signer.getPublicKey()
-  setNostrSigner(signer)
   identity.set({ pubkey, signer, displayName, isNip07: true, canCopySecretKey: false })
   saveIdentity('nip07')
 }
@@ -115,13 +114,17 @@ export async function autoLogin(displayName: string | null = null): Promise<bool
     clearStoredIdentity()
     return false
   }
-  await loginWithPrivkey(storedValue, displayName)
-  return true
+  try {
+    await loginWithPrivkey(storedValue, displayName)
+    return true
+  } catch {
+    clearStoredIdentity()
+    return false
+  }
 }
 
 export function logout(): void {
   const pubkey = get(identity)?.pubkey
-  setNostrSigner(undefined)
   identity.set(null)
   clearStoredIdentity()
   clearLocalProfile(pubkey)

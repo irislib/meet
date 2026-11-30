@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { generateIdentity, toHex } from '@fips/core'
 import { MeetingTransport, canonicalPeer, type MeetingEndpoint, type TransportMediaFrame } from './meetingTransport'
-import { BlindForwarderService } from './blindForwarderNode'
 import {
   TRACK_AUDIO,
   TRACK_VIDEO_HIGH,
@@ -112,40 +111,40 @@ describe('IC04 MeetingTransport: receiver-driven subscriptions, blind forwarding
     }
   })
 
-  it('Experiment 2 (blind forwarder): publisher uploads layer once for two viewers, payloads stay E2EE, and rekey revokes leaving peer', async () => {
+  it('Experiment 2 (pure-P2P participant helper): publisher uploads once to elected desktop helper, payloads stay E2EE, and rekey revokes leaving peer', async () => {
     vi.useFakeTimers()
     const net = meshNetwork()
-    const [aliceId, bobId, carolId, sfuId] = await Promise.all([
-      generateIdentity(), generateIdentity(), generateIdentity(), generateIdentity(),
-    ])
-    const alicePeer = canonicalPeer(toHex(aliceId.publicKey))
-    const bobPeer = canonicalPeer(toHex(bobId.publicKey))
-    const carolPeer = canonicalPeer(toHex(carolId.publicKey))
-    const sfuPeer = canonicalPeer(toHex(sfuId.publicKey))
+    const ids = await Promise.all([0, 1, 2, 3, 4].map(() => generateIdentity()))
+    const peers = ids.map(id => canonicalPeer(toHex(id.publicKey)))
+    const [alicePeer, helperPeer, bobPeer, carolPeer, davePeer] = peers
+    const received = peers.map(() => [] as TransportMediaFrame[])
 
-    const sfu = new BlindForwarderService({ endpoint: net.endpoint(sfuPeer), room })
-    const bobReceived: TransportMediaFrame[] = []
-    const carolReceived: TransportMediaFrame[] = []
-
-    const alice = new MeetingTransport(net.endpoint(alicePeer), room, {}, { identity: aliceId, dedicatedForwarder: sfuPeer })
-    const bob = new MeetingTransport(net.endpoint(bobPeer), room, {
-      media: (_p, f) => bobReceived.push(f),
-    }, { identity: bobId, dedicatedForwarder: sfuPeer })
-    const carol = new MeetingTransport(net.endpoint(carolPeer), room, {
-      media: (_p, f) => carolReceived.push(f),
-    }, { identity: carolId, dedicatedForwarder: sfuPeer })
+    // Peer 0 = Alice (mobile publisher), Peer 1 = sole desktop helper, Peers 2..4 = mobile viewers.
+    const transports = peers.map((peer, idx) => new MeetingTransport(net.endpoint(peer), room, {
+      media: (_p, f) => received[idx].push(f),
+    }, {
+      identity: ids[idx],
+      mobile: idx !== 1,
+      uplinkKbps: idx === 1 ? 50_000 : 4_000,
+      maxFanout: idx === 1 ? 8 : 0,
+    }))
+    const [alice, helper, bob, carol, dave] = transports
 
     try {
-      alice.addPeer(bobPeer); alice.addPeer(carolPeer)
-      bob.addPeer(alicePeer); bob.addPeer(carolPeer)
-      carol.addPeer(alicePeer); carol.addPeer(bobPeer)
+      for (let i = 0; i < peers.length; i++) {
+        for (let j = 0; j < peers.length; j++) if (i !== j) transports[i].addPeer(peers[j])
+      }
       alice.setState({ audioEnabled: true, videoEnabled: true, screenSharing: false })
       await vi.advanceTimersByTimeAsync(100)
 
-      // Both Bob and Carol subscribe to Alice's HD video through the blind forwarder.
-      bob.setSubscriptionOverrides(new Map([[alicePeer, { audio: true, video: 'high', screen: false }]]))
-      carol.setSubscriptionOverrides(new Map([[alicePeer, { audio: true, video: 'high', screen: false }]]))
+      // All 4 viewers subscribe to Alice's HD stream; Bob/Carol/Dave pull through the participant helper!
+      for (const viewer of [helper, bob, carol, dave]) {
+        viewer.setSubscriptionOverrides(new Map([[alicePeer, { audio: true, video: 'high', screen: false }]]))
+      }
       await vi.advanceTimersByTimeAsync(100)
+
+      expect(alice.metrics().mode).toBe('assisted')
+      expect(alice.metrics().activeHelpers[alicePeer]).toBe(helperPeer)
 
       // Clear wire log before sending one 3000-byte HD keyframe from Alice.
       net.wireLog.length = 0
@@ -153,25 +152,25 @@ describe('IC04 MeetingTransport: receiver-driven subscriptions, blind forwarding
       await alice.sendMedia({ kind: 2, trackId: TRACK_VIDEO_HIGH, key: true, seq: 1, timestamp: 10000, bytes: secretPayload })
       await vi.advanceTimersByTimeAsync(50)
 
-      // Publisher uploaded the 3 fragments ONCE (only to SFU, NEVER directly to Bob or Carol)!
+      // Publisher uploaded the 3 fragments ONCE (only to helperPeer, NEVER directly to Bob/Carol/Dave)!
       const aliceMediaOut = net.wireLog.filter(w => w.src === alicePeer && isCallV4Packet(w.payload))
       expect(aliceMediaOut).toHaveLength(3)
-      expect(aliceMediaOut.every(w => w.dst === sfuPeer)).toBe(true)
+      expect(aliceMediaOut.every(w => w.dst === helperPeer)).toBe(true)
 
-      // Forwarder fanned out 3 fragments to Bob + 3 fragments to Carol = 6 packets total, without decrypting.
-      const sfuMediaOut = net.wireLog.filter(w => w.src === sfuPeer && isCallV4Packet(w.payload))
-      expect(sfuMediaOut).toHaveLength(6)
+      // Participant helper fanned out 3 fragments × 3 downstream leaves = 9 packets total without decrypting for fanout.
+      const helperMediaOut = net.wireLog.filter(w => w.src === helperPeer && isCallV4Packet(w.payload))
+      expect(helperMediaOut).toHaveLength(9)
       for (const pkt of aliceMediaOut) {
         expect(new TextDecoder().decode(pkt.payload)).not.toContain('TOP_SECRET')
       }
 
-      // Both Bob and Carol decrypted the exact plaintext!
-      expect(bobReceived).toHaveLength(1)
-      expect(carolReceived).toHaveLength(1)
-      expect(bobReceived[0].bytes).toEqual(secretPayload)
-      expect(carolReceived[0].bytes).toEqual(secretPayload)
+      // Helper + Bob + Carol + Dave all decrypted the exact plaintext!
+      for (const idx of [1, 2, 3, 4]) {
+        expect(received[idx]).toHaveLength(1)
+        expect(received[idx][0].bytes).toEqual(secretPayload)
+      }
 
-      // Verify Carol leaving triggers epoch key rotation: even if Carol intercepts SFU packets, she cannot decrypt Epoch 2!
+      // Verify Carol leaving triggers epoch key rotation: even if Carol intercepts Epoch 2 packets, she cannot decrypt them!
       const prevEpoch = alice.metrics().epoch
       alice.removePeer(carolPeer)
       expect(alice.metrics().epoch).toBe(prevEpoch + 1)
@@ -182,17 +181,16 @@ describe('IC04 MeetingTransport: receiver-driven subscriptions, blind forwarding
       await vi.advanceTimersByTimeAsync(50)
 
       // Bob decrypts post-leave Epoch 2 audio cleanly.
-      expect(bobReceived.filter(f => f.trackId === TRACK_AUDIO)).toHaveLength(1)
-      expect(bobReceived.find(f => f.trackId === TRACK_AUDIO)!.bytes).toEqual(postLeavePayload)
+      expect(received[2].filter(f => f.trackId === TRACK_AUDIO)).toHaveLength(1)
+      expect(received[2].find(f => f.trackId === TRACK_AUDIO)!.bytes).toEqual(postLeavePayload)
 
-      // Even if a compromised forwarder still forwards Epoch 2 packets to Carol, Carol cannot decrypt them!
+      // Even if a compromised helper still forwards Epoch 2 packets to Carol, Carol cannot decrypt them!
       const epoch2Pkt = net.wireLog.find(w => w.src === alicePeer && isCallV4Packet(w.payload))!.payload
-      const beforeCarolCount = carolReceived.length
-      await net.endpoint(sfuPeer).sendDatagram({ dst: carolPeer, srcPort: 39512, dstPort: 39512, payload: epoch2Pkt })
-      expect(carolReceived).toHaveLength(beforeCarolCount)
+      const beforeCarolCount = received[3].length
+      await net.endpoint(helperPeer).sendDatagram({ dst: carolPeer, srcPort: 39512, dstPort: 39512, payload: epoch2Pkt })
+      expect(received[3]).toHaveLength(beforeCarolCount)
     } finally {
-      sfu.close()
-      await alice.close(); await bob.close(); await carol.close()
+      await Promise.all(transports.map(t => t.close()))
     }
   })
 

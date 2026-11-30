@@ -12,8 +12,6 @@ export interface PeerCapability {
   mobile: boolean
   /** Background/hidden tabs are excluded from forwarding duties by default. */
   background: boolean
-  /** Dedicated headless blind forwarder (e.g. self-hosted or community FIPS SFU). */
-  dedicated: boolean
   /** Maximum concurrent downstream leaves this peer is willing to serve. */
   maxFanout: number
 }
@@ -28,11 +26,10 @@ const UNHEALTHY_COOLDOWN_MS = 15_000
 const MESH_MAX_PEERS = 4
 
 function scoreCapability(cap: PeerCapability): number {
-  const dedicatedBonus = cap.dedicated ? 1_000_000_000 : 0
   const uplinkScore = Math.min(cap.uplinkKbps, 1_000_000) * 10
   const fanoutScore = Math.min(cap.maxFanout, 200) * 500
   const latencyPenalty = Math.min(cap.rttMs, 1000) * 20
-  return dedicatedBonus + uplinkScore + fanoutScore - latencyPenalty
+  return uplinkScore + fanoutScore - latencyPenalty
 }
 
 function stableHash(value: string): number {
@@ -51,9 +48,9 @@ function stableHash(value: string): number {
 }
 
 /**
- * Route-aware topology controller.
- * - Keeps direct 1-hop mesh for small rooms (<=4 total) unless a dedicated blind forwarder is configured.
- * - Elects only direct-connected, foreground desktop peers (or dedicated blind SFUs) as helpers.
+ * Route-aware pure-P2P topology controller.
+ * - Keeps direct 1-hop mesh for small rooms (<=4 total).
+ * - Elects only direct-connected, foreground desktop participants as helpers.
  * - Shards active senders across multiple top helpers and assigns a deterministic warm standby for fast failover.
  */
 export class CallTopology {
@@ -88,10 +85,6 @@ export class CallTopology {
     for (const cap of this.capabilities.values()) {
       const blockedUntil = this.unhealthyUntil.get(cap.peer)
       if (blockedUntil !== undefined && now < blockedUntil) continue
-      if (cap.dedicated) {
-        if (cap.maxFanout >= 2) candidates.push(cap)
-        continue
-      }
       if (!cap.direct || cap.mobile || cap.background || cap.maxFanout < 2) continue
       candidates.push(cap)
     }
@@ -103,12 +96,7 @@ export class CallTopology {
     return candidates.map(c => c.peer)
   }
 
-  hasDedicatedForwarder(now = performance.now()): boolean {
-    return this.eligibleHelpers(now).some(peer => this.capabilities.get(peer)?.dedicated)
-  }
-
   mode(now = performance.now()): CallTopologyMode {
-    if (this.hasDedicatedForwarder(now)) return 'assisted'
     if (this.capabilities.size <= MESH_MAX_PEERS) return 'mesh'
     return this.eligibleHelpers(now).length > 0 ? 'assisted' : 'mesh'
   }
@@ -125,9 +113,7 @@ export class CallTopology {
     const helpers = this.eligibleHelpers(now).filter(peer => peer !== senderPeer)
     if (!helpers.length) return { mode: 'mesh' }
 
-    // If dedicated blind forwarder(s) exist, prefer them over participant desktops.
-    const dedicated = helpers.filter(peer => this.capabilities.get(peer)?.dedicated)
-    const pool = dedicated.length > 0 ? dedicated : helpers.slice(0, Math.min(helpers.length, 4))
+    const pool = helpers.slice(0, Math.min(helpers.length, 4))
     const ranked = [...pool].sort((a, b) => {
       const ha = stableHash(`${senderTag >>> 0}:${a}`)
       const hb = stableHash(`${senderTag >>> 0}:${b}`)
@@ -144,8 +130,7 @@ export class CallTopology {
   stageHelperForListener(presenterPeer: string, listenerPeer: string, now = performance.now(), maxHelpers = 4): string | undefined {
     const helpers = this.eligibleHelpers(now).filter(peer => peer !== presenterPeer && peer !== listenerPeer)
     if (!helpers.length) return undefined
-    const dedicated = helpers.filter(peer => this.capabilities.get(peer)?.dedicated)
-    const pool = dedicated.length > 0 ? dedicated : helpers.slice(0, Math.min(helpers.length, maxHelpers))
+    const pool = helpers.slice(0, Math.min(helpers.length, maxHelpers))
     const poolSet = new Set(pool)
     // Deterministic balanced assignment across known non-helper listeners.
     const listeners = [...this.capabilities.keys()]
@@ -176,8 +161,7 @@ export class CallTopology {
   /** Returns the helper set a stage presenter must upload to (at most maxHelpers). */
   stagePresenterHelpers(presenterPeer: string, now = performance.now(), maxHelpers = 4): string[] {
     const helpers = this.eligibleHelpers(now).filter(peer => peer !== presenterPeer)
-    const dedicated = helpers.filter(peer => this.capabilities.get(peer)?.dedicated)
-    return dedicated.length > 0 ? dedicated : helpers.slice(0, Math.min(helpers.length, maxHelpers))
+    return helpers.slice(0, Math.min(helpers.length, maxHelpers))
   }
 
   get selfPeer(): string {

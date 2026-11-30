@@ -89,7 +89,6 @@ describe('scalable P2P call resource benchmark (before vs after)', () => {
         uplinkKbps: i < 4 ? 50_000 : 3_000,
         mobile: i >= 4,
         background: false,
-        dedicated: false,
         maxFanout: i < 4 ? 10 : 0,
       })
     }
@@ -218,12 +217,12 @@ describe('scalable P2P call resource benchmark (before vs after)', () => {
     // === 50-person Stage Mode (1 presenter HD + 49 listeners across 4 desktop helpers, depth <= 2) ===
     const stagePeers = Array.from({ length: 50 }, (_, i) => `02${(i + 1).toString(16).padStart(64, '0')}`)
     const stageTopo = new CallTopology(stagePeers[0])
-    stageTopo.updateCapability({ peer: stagePeers[0], direct: true, rttMs: 20, uplinkKbps: 10_000, mobile: false, background: false, dedicated: false, maxFanout: 4 })
+    stageTopo.updateCapability({ peer: stagePeers[0], direct: true, rttMs: 20, uplinkKbps: 10_000, mobile: false, background: false, maxFanout: 4 })
     for (let i = 1; i <= 4; i++) {
-      stageTopo.updateCapability({ peer: stagePeers[i], direct: true, rttMs: 20, uplinkKbps: 50_000, mobile: false, background: false, dedicated: false, maxFanout: 16 })
+      stageTopo.updateCapability({ peer: stagePeers[i], direct: true, rttMs: 20, uplinkKbps: 50_000, mobile: false, background: false, maxFanout: 16 })
     }
     for (let i = 5; i < 50; i++) {
-      stageTopo.updateCapability({ peer: stagePeers[i], direct: true, rttMs: 35, uplinkKbps: 2_000, mobile: true, background: false, dedicated: false, maxFanout: 0 })
+      stageTopo.updateCapability({ peer: stagePeers[i], direct: true, rttMs: 35, uplinkKbps: 2_000, mobile: true, background: false, maxFanout: 0 })
     }
     const presenterHelpers = stageTopo.stagePresenterHelpers(stagePeers[0], 0, 4)
     const stageHelperLoad = new Map<string, number>()

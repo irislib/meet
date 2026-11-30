@@ -45,6 +45,13 @@ import { CallForwarder, type CallForwarderStats, type ForwarderSubscriptionEntry
 import { CallTopology, type CallTopologyMode, type PeerCapability } from './callTopology'
 
 export const MEETING_PORT = 39512
+export const MAX_ROOM_PEERS = 64
+const KEY_REQ_SERVE_COOLDOWN_MS = 500
+const REMOTE_KEYFRAME_COOLDOWN_MS = 500
+const NACK_MAX_PACKETS_PER_SEC = 128
+const ORIGIN_COMMIT_MAX_PER_SEC = 12
+const CHAT_MAX_PER_5S = 20
+const PING_REPLY_COOLDOWN_MS = 500
 export const canonicalPeer = (address: string) => /^(02|03)[a-f0-9]{64}$/.test(address) ? `02${address.slice(2)}` : ''
 export function authenticatedMeetingPeer(address: string, peerId?: string) {
   return peerId === undefined ? canonicalPeer(address) : canonicalPeer(`02${peerId}`)
@@ -74,7 +81,6 @@ export interface TransportMetrics {
   v4: boolean
   mode: CallTopologyMode
   epoch: number
-  dedicatedForwarder: string | null
   eligibleHelpers: string[]
   directPeerCount: number
   activeHelpers: Record<string, string | undefined>
@@ -92,7 +98,6 @@ export interface TransportMetrics {
 }
 export interface MeetingTransportOptions {
   identity?: FipsIdentity
-  dedicatedForwarder?: string
   maxVideoDecoders?: number
   enableHelperRole?: boolean
   mobile?: boolean
@@ -157,6 +162,14 @@ interface Peer {
   rttMs: number
   ackedKeyEpoch: number
   lastKeyReqAt: number
+  lastKeyReqServedAt: number
+  nackWindowStart: number
+  nackWindowCount: number
+  originWindowStart: number
+  originWindowCount: number
+  chatWindowStart: number
+  chatWindowCount: number
+  lastPingReplyAt: number
   wasLocalDirect: boolean
   remoteCap: { direct: boolean; uplinkKbps: number; mobile: boolean; background: boolean; maxFanout: number }
 }
@@ -179,9 +192,9 @@ function makeTrackFeedback(cap: number, defaultTarget: number, now: number, minB
 }
 
 /**
- * Group call transport over authenticated FIPS datagrams.
+ * Pure-P2P group call transport over authenticated FIPS datagrams.
  * Supports legacy IC03 mesh and IC04 SFrame-E2EE multi-track receiver-driven subscriptions
- * with embedded desktop helper forwarding or standalone blind FIPS forwarders.
+ * with embedded desktop participant forwarding (zero dedicated media servers).
  */
 export class MeetingTransport {
   private peers = new Map<string, Peer>()
@@ -203,7 +216,7 @@ export class MeetingTransport {
   }
   private currentDemand: MediaDemand = { audio: false, videoLow: false, videoHigh: false, screen: false }
 
-  // IC04 E2EE, subscriptions, and forwarding state
+  // IC04 E2EE, subscriptions, and pure-P2P helper forwarding state
   private readonly identity?: FipsIdentity
   private readonly v4Enabled: boolean
   private readonly roomTag: Uint8Array
@@ -222,8 +235,6 @@ export class MeetingTransport {
   private background: boolean
   private readonly uplinkKbps: number
   private readonly maxFanout: number
-  private dedicatedForwarder: string | null = null
-  private dedicatedReady = false
   private focusedPeer: string | null = null
   private subscriptionOverrides?: ReadonlyMap<string, Partial<PeerSubscription>>
   // forwarderPeer -> Set<TrackId> currently demanded from our local publisher
@@ -236,6 +247,7 @@ export class MeetingTransport {
   private retransmitCache = new Map<string, { at: number; packets: Uint8Array[]; bytes: number }>()
   private retransmitBytes = 0
   private lastOriginFlushAt = 0
+  private lastRemoteKeyframeAt = new Map<number, number>()
 
   private uploadedPackets: Record<TrackId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 }
   private uploadedBytes: Record<TrackId, number> = { 1: 0, 2: 0, 3: 0, 4: 0 }
@@ -264,7 +276,6 @@ export class MeetingTransport {
       v4: this.v4Enabled,
       mode: this.topology?.mode() ?? 'mesh',
       epoch: this.keyRing?.currentEpoch ?? 0,
-      dedicatedForwarder: this.dedicatedForwarder,
       eligibleHelpers: this.topology?.eligibleHelpers() ?? [],
       directPeerCount: this.getDirectPeers?.().size ?? 0,
       activeHelpers,
@@ -331,9 +342,6 @@ export class MeetingTransport {
         })
       }
 
-      if (options.dedicatedForwarder) {
-        this.setDedicatedForwarder(options.dedicatedForwarder)
-      }
       this.nackTimer = setInterval(() => this.pollNacks(), 50)
     }
 
@@ -352,35 +360,7 @@ export class MeetingTransport {
       uplinkKbps: this.uplinkKbps,
       mobile: this.mobile,
       background: this.background,
-      dedicated: false,
       maxFanout: this.background ? 0 : this.maxFanout,
-    }
-  }
-
-  setDedicatedForwarder(address: string | null) {
-    const peer = address ? canonicalPeer(address) : ''
-    if (this.dedicatedForwarder && this.dedicatedForwarder !== peer) {
-      this.topology?.removePeer(this.dedicatedForwarder)
-      this.forwarderDemand.delete(this.dedicatedForwarder)
-      this.lastForwarderSubSent.delete(this.dedicatedForwarder)
-      this.lastForwarderEntries.delete(this.dedicatedForwarder)
-    }
-    this.dedicatedForwarder = peer || null
-    this.dedicatedReady = false
-    if (this.dedicatedForwarder && this.v4Enabled) {
-      this.topology?.updateCapability({
-        peer: this.dedicatedForwarder,
-        direct: true,
-        rttMs: 10,
-        uplinkKbps: 500_000,
-        mobile: false,
-        background: false,
-        dedicated: true,
-        maxFanout: 100,
-      })
-      this.send(this.dedicatedForwarder, { type: 'fwd_hello' })
-      this.syncSubscriptions()
-      this.recomputeDemand()
     }
   }
 
@@ -418,7 +398,6 @@ export class MeetingTransport {
         uplinkKbps: state.remoteCap.uplinkKbps,
         mobile: state.remoteCap.mobile,
         background: state.remoteCap.background,
-        dedicated: false,
         maxFanout: state.remoteCap.maxFanout,
       })
     }
@@ -438,9 +417,12 @@ export class MeetingTransport {
     if (this.v4Enabled) this.syncSubscriptions()
   }
 
-  addPeer(address: string, initiateDelayMs = 0) {
+  addPeer(address: string, initiateDelayMs = 0): boolean {
     const peer = canonicalPeer(address)
-    if (!peer || this.stopped || this.peers.has(peer)) return
+    if (!peer || this.stopped || peer === this.localPeer || this.peers.has(peer)) return false
+    if (this.peers.size >= MAX_ROOM_PEERS) return false
+    const tag = this.v4Enabled ? senderTagFromPeer(peer) : 0
+    if (this.v4Enabled && (tag === this.localTag || this.tagToPeer.has(tag))) return false
     const now = performance.now()
     const defaultSub: PeerSubscription = { audio: true, video: this.peers.size < 4 ? 'high' : 'low', screen: false }
     this.peers.set(peer, {
@@ -470,11 +452,18 @@ export class MeetingTransport {
       rttMs: 50,
       ackedKeyEpoch: 0,
       lastKeyReqAt: -Infinity,
+      lastKeyReqServedAt: -Infinity,
+      nackWindowStart: 0,
+      nackWindowCount: 0,
+      originWindowStart: 0,
+      originWindowCount: 0,
+      chatWindowStart: 0,
+      chatWindowCount: 0,
+      lastPingReplyAt: -Infinity,
       wasLocalDirect: this.getDirectPeers ? this.getDirectPeers().has(peer) : false,
       remoteCap: { direct: !this.getDirectPeers, uplinkKbps: 15_000, mobile: false, background: false, maxFanout: 4 },
     })
     if (this.v4Enabled) {
-      const tag = senderTagFromPeer(peer)
       this.tagToPeer.set(tag, peer)
       this.originVerifier?.registerSender(tag, fromHex(peer.slice(2)))
       this.topology?.updateCapability(this.localCapability())
@@ -485,7 +474,6 @@ export class MeetingTransport {
         uplinkKbps: 15_000,
         mobile: false,
         background: false,
-        dedicated: false,
         maxFanout: 4,
       })
     }
@@ -493,6 +481,7 @@ export class MeetingTransport {
     if (this.v4Enabled) {
       this.recomputeDemand()
     }
+    return true
   }
 
   removePeer(address: string) {
@@ -531,8 +520,7 @@ export class MeetingTransport {
 
   peerIds() { return [...this.peers.keys()] }
   hasPeer(address: string) {
-    const peer = canonicalPeer(address)
-    return this.peers.has(peer) || (this.dedicatedForwarder !== null && peer === this.dedicatedForwarder)
+    return this.peers.has(canonicalPeer(address))
   }
 
   setState(state: MediaState) {
@@ -577,7 +565,6 @@ export class MeetingTransport {
     if (this.stopped) return []
     const payload = this.packet({ type: 'leave' })
     const targets = [...this.peers.keys()]
-    if (this.dedicatedForwarder) targets.push(this.dedicatedForwarder)
     if (!targets.length) return []
     return targets.map(dst => this.endpoint.sendDatagram({ dst, srcPort: MEETING_PORT, dstPort: MEETING_PORT, payload }))
   }
@@ -687,7 +674,7 @@ export class MeetingTransport {
     const allForwarders = new Set<string>([...this.lastForwarderSubSent.keys(), ...byForwarder.keys()])
     for (const fwd of allForwarders) {
       const fwdState = this.peers.get(fwd)
-      if (fwd !== this.dedicatedForwarder && !fwdState?.connected) continue
+      if (!fwdState?.connected) continue
       const entries = byForwarder.get(fwd) ?? []
       const encoded = JSON.stringify(entries)
       if (this.lastForwarderSubSent.get(fwd) === encoded) continue
@@ -883,7 +870,7 @@ export class MeetingTransport {
       while (batch) {
         for (const payload of batch.packets) {
           if (this.stopped || !batch.allowed()) return
-          if (!this.peers.has(dst) && dst !== this.dedicatedForwarder) return
+          if (!this.peers.has(dst)) return
           this.uploadedPackets[trackId]++
           this.uploadedBytes[trackId] += payload.byteLength
           await this.endpoint.sendDatagram({ dst, srcPort: MEETING_PORT, dstPort: MEETING_PORT, payload })
@@ -927,11 +914,26 @@ export class MeetingTransport {
     if (!this.stopped) void this.endpoint.sendDatagram({ dst: peer, srcPort: MEETING_PORT, dstPort: MEETING_PORT, payload }).catch(() => {})
   }
 
+  private triggerRemoteKeyframe(trackId?: TrackId) {
+    const key = trackId ?? 0
+    const now = performance.now()
+    const last = this.lastRemoteKeyframeAt.get(key)
+    if (last !== undefined && now - last < REMOTE_KEYFRAME_COOLDOWN_MS) return
+    this.lastRemoteKeyframeAt.set(key, now)
+    this.callbacks.keyframe?.(trackId)
+  }
+
+  private isAuthorizedForwarderFor(fromPeer: string, senderTag: number, senderPeer: string): boolean {
+    const entries = this.lastForwarderEntries.get(fromPeer)
+    if (entries?.some(e => (e.senderTag >>> 0) === senderTag)) return true
+    const route = this.topology?.routeForSender(senderPeer, senderTag)
+    return route?.primary === fromPeer || route?.standby === fromPeer
+  }
+
   private receive(peer: string, payload: Uint8Array) {
     if (this.stopped || !peer) return
-    const isDedicated = this.dedicatedForwarder !== null && peer === this.dedicatedForwarder
     const state = this.peers.get(peer)
-    if (!state && !isDedicated) return
+    if (!state) return
 
     // IC04 binary media datagram
     if (this.v4Enabled && isCallV4Packet(payload)) {
@@ -939,8 +941,9 @@ export class MeetingTransport {
       return
     }
 
-    // Legacy IC03 binary media datagram
-    if (state && payload[0] === 73) {
+    // Legacy IC03 binary media datagram (never accepted once a peer negotiated v4 SFrame E2EE).
+    if (payload[0] === 73) {
+      if (this.v4Enabled && state.v4) return
       const frame = state.receiver.receive(this.room, payload)
       if (frame) {
         this.heard(peer, state)
@@ -955,31 +958,6 @@ export class MeetingTransport {
       const p = JSON.parse(decoder.decode(payload))
       if (p.v !== 1 || p.room !== this.room) return
 
-      // Dedicated blind forwarder control messages
-      if (isDedicated) {
-        if (p.type === 'fwd_welcome') {
-          this.dedicatedReady = true
-          this.topology?.updateCapability({
-            peer,
-            direct: true,
-            rttMs: 10,
-            uplinkKbps: typeof p.uplinkKbps === 'number' ? p.uplinkKbps : 500_000,
-            mobile: false,
-            background: false,
-            dedicated: true,
-            maxFanout: typeof p.maxFanout === 'number' ? p.maxFanout : 100,
-          })
-          this.syncSubscriptions()
-          this.recomputeDemand()
-        } else if (p.type === 'fwd_demand' && Array.isArray(p.tracks)) {
-          this.handleForwarderDemand(peer, p.tracks)
-        } else if (p.type === 'keyframe_v4' && isValidTrackId(p.trackId)) {
-          this.callbacks.keyframe?.(p.trackId)
-        }
-        return
-      }
-
-      if (!state) return
       switch (p.type) {
         case 'hello':
         case 'state':
@@ -1018,7 +996,7 @@ export class MeetingTransport {
           }
           break
         case 'sender_key':
-          if (this.identity && this.keyRing && typeof p.epoch === 'number' && typeof p.wrapped === 'string') {
+          if (this.identity && this.keyRing && typeof p.epoch === 'number' && Number.isInteger(p.epoch) && p.epoch > 0 && p.epoch <= 0xffff && typeof p.wrapped === 'string') {
             this.heard(peer, state)
             state.v4 = true
             const secret = unwrapSenderKey(this.identity.secretKey, peer, this.roomTag, p.epoch, p.wrapped)
@@ -1036,15 +1014,27 @@ export class MeetingTransport {
           break
         case 'key_req':
           if (this.v4Enabled) {
+            const now = performance.now()
+            if (now - state.lastKeyReqServedAt < KEY_REQ_SERVE_COOLDOWN_MS) return
+            state.lastKeyReqServedAt = now
+            const wasConnected = state.connected
             this.heard(peer, state)
-            this.sendSenderKeyTo(peer)
+            if (wasConnected || state.ackedKeyEpoch === (this.keyRing?.currentEpoch ?? 0)) {
+              this.sendSenderKeyTo(peer)
+            }
           }
           break
         case 'origin_commit':
           if (this.originVerifier && p.commit) {
+            const now = performance.now()
+            if (now - state.originWindowStart >= 1000) {
+              state.originWindowStart = now
+              state.originWindowCount = 0
+            }
+            if (++state.originWindowCount > ORIGIN_COMMIT_MAX_PER_SEC) return
             this.heard(peer, state)
             const commit = p.commit as OriginCommitMessage
-            if ((commit.senderTag >>> 0) !== senderTagFromPeer(peer)) return
+            if (typeof commit.senderTag !== 'number' || (commit.senderTag >>> 0) !== senderTagFromPeer(peer)) return
             const verdict = this.originVerifier.verifyCommit(commit)
             this.originVerified += verdict.verified
             if (verdict.forged > 0) {
@@ -1070,10 +1060,12 @@ export class MeetingTransport {
           if (this.embeddedForwarder && Array.isArray(p.entries)) {
             this.heard(peer, state)
             const entries: ForwarderSubscriptionEntry[] = []
-            for (const item of p.entries) {
+            for (const item of p.entries.slice(0, MAX_ROOM_PEERS)) {
               if (typeof item?.senderTag !== 'number' || !Array.isArray(item.tracks)) continue
+              const tag = item.senderTag >>> 0
+              if (!this.tagToPeer.has(tag)) continue
               const tracks = item.tracks.filter((t: unknown): t is TrackId => typeof t === 'number' && isValidTrackId(t))
-              entries.push({ senderTag: item.senderTag >>> 0, tracks })
+              entries.push({ senderTag: tag, tracks })
             }
             this.embeddedForwarder.setSubscriptions(peer, entries)
           }
@@ -1086,25 +1078,27 @@ export class MeetingTransport {
           break
         case 'nack_v4':
           if (this.v4Enabled && typeof p.senderTag === 'number' && isValidTrackId(p.trackId) && typeof p.seq === 'number' && Array.isArray(p.missing)) {
+            const missing = [...new Set<number>(p.missing.filter((i: unknown): i is number => typeof i === 'number' && Number.isInteger(i) && i >= 0).slice(0, 64))]
             const nack: CallV4Nack = {
               senderTag: p.senderTag >>> 0,
               trackId: p.trackId,
               seq: p.seq >>> 0,
-              missing: p.missing.filter((i: unknown): i is number => typeof i === 'number' && Number.isInteger(i) && i >= 0).slice(0, 64),
+              missing,
             }
             if (nack.senderTag === this.localTag) {
-              void this.serveLocalNack(peer, nack)
-            } else if (this.embeddedForwarder) {
+              void this.serveLocalNack(peer, state, nack)
+            } else if (this.embeddedForwarder && this.tagToPeer.has(nack.senderTag)) {
               void this.embeddedForwarder.handleNack(peer, nack)
             }
           }
           break
         case 'keyframe_v4':
           if (this.v4Enabled && typeof p.senderTag === 'number' && isValidTrackId(p.trackId)) {
-            if ((p.senderTag >>> 0) === this.localTag) {
-              this.callbacks.keyframe?.(p.trackId)
-            } else if (this.embeddedForwarder) {
-              this.embeddedForwarder.handleKeyframeRequest(p.senderTag >>> 0, p.trackId)
+            const tag = p.senderTag >>> 0
+            if (tag === this.localTag) {
+              this.triggerRemoteKeyframe(p.trackId)
+            } else if (this.embeddedForwarder && this.tagToPeer.has(tag)) {
+              this.embeddedForwarder.handleKeyframeRequest(tag, p.trackId)
             }
           }
           break
@@ -1118,24 +1112,41 @@ export class MeetingTransport {
           }
           break
         case 'ping_v4':
-          if (typeof p.t === 'number') this.send(peer, { type: 'pong_v4', t: p.t })
+          if (typeof p.t === 'number' && Number.isFinite(p.t)) {
+            const now = performance.now()
+            if (now - state.lastPingReplyAt >= PING_REPLY_COOLDOWN_MS) {
+              state.lastPingReplyAt = now
+              this.send(peer, { type: 'pong_v4', t: p.t })
+            }
+          }
           break
         case 'pong_v4':
-          if (typeof p.t === 'number') {
+          if (typeof p.t === 'number' && Number.isFinite(p.t) && state.pingSentAt !== undefined && p.t === state.pingSentAt) {
+            state.pingSentAt = undefined
             this.heard(peer, state)
             const rtt = Math.max(1, Math.min(2000, Math.round(performance.now() - p.t)))
             state.rttMs = Math.round(state.rttMs * 0.6 + rtt * 0.4)
           }
           break
-        case 'chat':
-          if (typeof p.id !== 'string' || p.id.length > 64 || typeof p.text !== 'string' || !p.text.trim() || encoder.encode(p.text).length > 800 || !Number.isSafeInteger(p.timestamp)) return
+        case 'chat': {
+          if (typeof p.id !== 'string' || !p.id.trim() || p.id.length > 64 || typeof p.text !== 'string' || !p.text.trim() || encoder.encode(p.text).length > 800 || !Number.isSafeInteger(p.timestamp)) return
           this.heard(peer, state)
+          if (state.seen.has(p.id)) {
+            this.send(peer, { type: 'ack', id: p.id })
+            return
+          }
+          const now = performance.now()
+          if (now - state.chatWindowStart >= 5000) {
+            state.chatWindowStart = now
+            state.chatWindowCount = 0
+          }
+          if (++state.chatWindowCount > CHAT_MAX_PER_5S) return
           this.send(peer, { type: 'ack', id: p.id })
-          if (state.seen.has(p.id)) return
           state.seen.add(p.id)
           while (state.seen.size > 256) state.seen.delete(state.seen.values().next().value!)
           this.callbacks.message?.(peer, { id: p.id, text: p.text, timestamp: p.timestamp })
           break
+        }
         case 'ack': {
           const pending = this.pending.get(p.id)
           pending?.waiting.delete(peer)
@@ -1143,7 +1154,7 @@ export class MeetingTransport {
           break
         }
         case 'keyframe':
-          this.callbacks.keyframe?.(isValidTrackId(p.trackId) ? p.trackId : undefined)
+          this.triggerRemoteKeyframe(isValidTrackId(p.trackId) ? p.trackId : undefined)
           break
         case 'feedback':
           if (this.sendingVideo() && state.videoSending) {
@@ -1162,20 +1173,21 @@ export class MeetingTransport {
   private receiveV4Datagram(fromPeer: string, payload: Uint8Array) {
     const header = peekCallV4Header(payload)
     if (!header || !roomTagsEqual(header.roomTag, this.roomTag)) return
+    if ((header.flags & FLAG_ENCRYPTED) === 0) return
 
-    // 1. Blind forwarding to downstream subscribers (zero decryption, zero reassembly).
+    // 1. Pure-P2P blind forwarding to downstream subscribers (enforces depth-2 ingress sender binding).
     if (this.embeddedForwarder) {
       void this.embeddedForwarder.ingestDatagram(fromPeer, payload)
     }
 
-    // 2. Local consumption if the sender is an admitted participant.
-    const senderPeer = this.tagToPeer.get(header.senderTag >>> 0)
+    // 2. Local consumption if the sender is an admitted participant and ingress hop is authorized.
+    const senderTag = header.senderTag >>> 0
+    const senderPeer = this.tagToPeer.get(senderTag)
     if (!senderPeer) return
     const state = this.peers.get(senderPeer)
     if (!state || !this.v4Receiver || !this.keyRing) return
+    if (fromPeer !== senderPeer && !this.isAuthorizedForwarderFor(fromPeer, senderTag, senderPeer)) return
 
-    state.v4 = true
-    state.lastMediaVia = fromPeer
     const assembled = this.v4Receiver.receive(payload)
     if (!assembled) return
 
@@ -1191,6 +1203,9 @@ export class MeetingTransport {
     const plaintext = openCallV4Frame(mediaKey, assembled, assembled.payload)
     if (!plaintext) return
 
+    // Only update negotiated v4/route state AFTER AEAD authentication succeeds.
+    state.v4 = true
+    state.lastMediaVia = fromPeer
     this.originVerifier?.observeFrame(assembled, assembled.payload)
     this.heard(senderPeer, state)
     this.receivedFrames[assembled.trackId]++
@@ -1211,12 +1226,19 @@ export class MeetingTransport {
     })
   }
 
-  private async serveLocalNack(dst: string, nack: CallV4Nack) {
+  private async serveLocalNack(dst: string, state: Peer, nack: CallV4Nack) {
+    const now = performance.now()
     const cached = this.retransmitCache.get(`${nack.trackId}:${nack.seq >>> 0}`)
-    if (!cached || performance.now() - cached.at > 300) return
+    if (!cached || now - cached.at > 300) return
+    if (now - state.nackWindowStart >= 1000) {
+      state.nackWindowStart = now
+      state.nackWindowCount = 0
+    }
     for (const index of new Set(nack.missing)) {
+      if (state.nackWindowCount >= NACK_MAX_PACKETS_PER_SEC) break
       const pkt = cached.packets[index]
       if (!pkt || this.stopped) continue
+      state.nackWindowCount++
       this.nacksServed++
       this.uploadedPackets[nack.trackId]++
       this.uploadedBytes[nack.trackId] += pkt.byteLength
@@ -1278,13 +1300,19 @@ export class MeetingTransport {
   }
 
   private applyRemoteCap(peer: string, state: Peer, raw: any) {
-    if (!this.topology) return
+    if (!this.topology || !raw || typeof raw !== 'object') return
+    const uplink = typeof raw.uplinkKbps === 'number' && Number.isFinite(raw.uplinkKbps)
+      ? Math.max(0, Math.min(100_000, Math.round(raw.uplinkKbps)))
+      : state.remoteCap.uplinkKbps
+    const maxFanout = typeof raw.maxFanout === 'number' && Number.isFinite(raw.maxFanout)
+      ? Math.max(0, Math.min(16, Math.floor(raw.maxFanout)))
+      : state.remoteCap.maxFanout
     state.remoteCap = {
       direct: typeof raw.direct === 'boolean' ? raw.direct : state.remoteCap.direct,
-      uplinkKbps: typeof raw.uplinkKbps === 'number' ? raw.uplinkKbps : state.remoteCap.uplinkKbps,
+      uplinkKbps: uplink,
       mobile: typeof raw.mobile === 'boolean' ? raw.mobile : state.remoteCap.mobile,
       background: typeof raw.background === 'boolean' ? raw.background : state.remoteCap.background,
-      maxFanout: typeof raw.maxFanout === 'number' ? raw.maxFanout : state.remoteCap.maxFanout,
+      maxFanout,
     }
     const localDirect = this.getDirectPeers ? this.getDirectPeers().has(peer) : false
     const direct = localDirect || state.remoteCap.direct
@@ -1295,7 +1323,6 @@ export class MeetingTransport {
       uplinkKbps: state.remoteCap.uplinkKbps,
       mobile: state.remoteCap.mobile,
       background: state.remoteCap.background,
-      dedicated: false,
       maxFanout: state.remoteCap.maxFanout,
     })
   }
@@ -1377,14 +1404,6 @@ export class MeetingTransport {
     }
 
     const perfNow = performance.now()
-    if (this.v4Enabled && this.dedicatedForwarder && (!this.dedicatedReady || this.tickCount % 5 === 0)) {
-      this.send(this.dedicatedForwarder, { type: 'fwd_hello' })
-      // Re-push forwarder subscriptions if the dedicated forwarder just came online.
-      if (!this.dedicatedReady) {
-        this.lastForwarderSubSent.delete(this.dedicatedForwarder)
-        this.syncSubscriptions()
-      }
-    }
     if (this.v4Enabled && this.topology && this.tickCount % 3 === 0) {
       const prevMode = this.topology.mode(perfNow)
       this.topology.updateCapability(this.localCapability())
@@ -1397,7 +1416,7 @@ export class MeetingTransport {
       // so a single dropped control packet during WebRTC upgrade self-heals within <=3s.
       for (const [fwd, entries] of this.lastForwarderEntries) {
         if (!entries.length) continue
-        if (fwd !== this.dedicatedForwarder && !this.peers.get(fwd)?.connected) continue
+        if (!this.peers.get(fwd)?.connected) continue
         this.send(fwd, { type: 'fwd_sub', entries })
       }
       if (this.embeddedForwarder) {
@@ -1409,6 +1428,7 @@ export class MeetingTransport {
       }
       for (const [peer, state] of this.peers) {
         if (state.connected && state.v4) {
+          state.pingSentAt = perfNow
           this.send(peer, { type: 'ping_v4', t: perfNow })
         }
       }
@@ -1530,6 +1550,7 @@ export class MeetingTransport {
     this.retransmitCache.clear()
     this.retransmitBytes = 0
     this.pendingV4Keys.clear()
+    this.lastRemoteKeyframeAt.clear()
     this.embeddedForwarder?.clear()
     this.keyRing?.clear()
     if (!leaving.length) return

@@ -73,7 +73,16 @@ export function computeRoomTag(roomId: string): Uint8Array {
   return sha256(encoder.encode(`iris-call-v4-room:${roomId}`)).subarray(0, 8)
 }
 
+export function trySenderTagFromPeer(canonicalPeer: string): number | null {
+  const clean = canonicalPeer.trim()
+  const hex = clean.length === 66 ? clean.slice(2, 10) : clean.length === 64 ? clean.slice(0, 8) : ''
+  if (!/^[0-9a-f]{8}$/i.test(hex)) return null
+  return (parseInt(hex, 16) >>> 0)
+}
+
 export function senderTagFromPeer(canonicalPeer: string): number {
+  const parsed = trySenderTagFromPeer(canonicalPeer)
+  if (parsed !== null) return parsed
   const hex = canonicalPeer.length === 66 ? canonicalPeer.slice(2, 10) : canonicalPeer.slice(0, 8)
   return (parseInt(hex, 16) >>> 0)
 }

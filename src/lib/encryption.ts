@@ -22,24 +22,19 @@ export function createMeetingEncryption(roomPrivkeyHex: string): MeetingEncrypti
   }
 }
 
-// Identity encryption uses the shared signer, including extension-managed keys.
+// Identity encryption uses the shared signer with authenticated NIP-44 only (no legacy NIP-04 fallback).
 export async function encryptForPeer(data: unknown, recipientPubkey: string): Promise<string | null> {
   const current = get(identity)
   if (!current) return null
   const plaintext = JSON.stringify(data)
   if (current.signer.nip44Encrypt) return current.signer.nip44Encrypt(recipientPubkey, plaintext)
-  if (current.isNip07 && window.nostr?.nip04) return window.nostr.nip04.encrypt(recipientPubkey, plaintext)
-  throw new Error('Your signer does not support encryption')
+  throw new Error('Your signer does not support NIP-44 encryption')
 }
 
 export async function decryptFromPeer(ciphertext: string, senderPubkey: string): Promise<any | null> {
   const current = get(identity)
   if (!current) return null
-  const plaintext = current.signer.nip44Decrypt
-    ? await current.signer.nip44Decrypt(senderPubkey, ciphertext)
-    : current.isNip07 && window.nostr?.nip04
-      ? await window.nostr.nip04.decrypt(senderPubkey, ciphertext)
-      : null
-  if (plaintext === null) throw new Error('Your signer does not support decryption')
+  if (!current.signer.nip44Decrypt) throw new Error('Your signer does not support NIP-44 decryption')
+  const plaintext = await current.signer.nip44Decrypt(senderPubkey, ciphertext)
   try { return JSON.parse(plaintext) } catch { return null }
 }
