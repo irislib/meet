@@ -39,7 +39,7 @@ export default defineConfig({
           },
           {
             src: 'iris-meet-icon-maskable.png',
-            sizes: '640x640',
+            sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
           },
