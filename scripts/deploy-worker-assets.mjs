@@ -1,7 +1,9 @@
 import { rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { stageDeployAssets } from '@iris/release-tools/assetRetention';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,8 +57,19 @@ function run(command, args, cwd) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const configPath = path.join(appDir, `.wrangler-assets-${process.pid}-${Date.now()}.json`);
+  const stageDir = path.join(appDir, `.wrangler-assets-stage-${process.pid}-${Date.now()}`);
+  const historyDir = path.join(os.homedir(), '.cache', 'iris-deploy-assets', options.name);
   try {
-    await writeFile(configPath, `${JSON.stringify(configFor(options), null, 2)}\n`);
+    const staged = stageDeployAssets({
+      distDir: path.resolve(appDir, options.assets),
+      stageDir,
+      historyDir,
+      maxGenerations: 4,
+    });
+    console.log(
+      `Staged ${staged.currentCount} current and ${staged.retainedCount} previous hashed assets (${staged.generationCount} generation${staged.generationCount === 1 ? '' : 's'} kept)`,
+    );
+    await writeFile(configPath, `${JSON.stringify(configFor({ ...options, assets: stageDir }), null, 2)}\n`);
     const command = ['deploy', '--config', configPath, '--keep-vars'];
     for (const route of options.routes) command.push('--route', route);
     for (const domain of options.domains) command.push('--domain', domain);
@@ -64,6 +77,7 @@ async function main() {
     if (status !== 0) process.exitCode = status;
   } finally {
     await rm(configPath, { force: true });
+    await rm(stageDir, { recursive: true, force: true });
   }
 }
 

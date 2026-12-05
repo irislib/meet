@@ -17,9 +17,13 @@ const releases = {
     "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.69/fips-transport-websocket-0.0.22.tgz",
     "integrity": "sha512-UrcCGMzlnt568WYGiwMZBxQo2WoAkUawefqTF9KgJz+hvUNpKmmBfREj9eV+/0LEGxOyYMRFuhnF+FPFAend1w=="
   },
+  "@iris/release-tools": {
+    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.20/iris-release-tools-0.1.3.tgz",
+    "integrity": "sha512-Kq0zM8bn5TWBpIE+nlgImg8QQxMk1UnCwMz/24aFglx5rKRUxT5ryjZKmw/yIEZhBelBR9sg4FgHcQ43gBKj/w=="
+  },
   "@iris/svelte-ui": {
-    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.18/iris-svelte-ui-0.1.7.tgz",
-    "integrity": "sha512-ucMoZ+SyxpOosGQvAUXuPbhkXhjHjQhPr5qOh85MjdALFITAicYXKT0vN6ZdngINrNQxWjSks42Ek1xcq2ZOUA=="
+    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.20/iris-svelte-ui-0.1.8.tgz",
+    "integrity": "sha512-ZdGmYN2ibXpbeyJggEhIYw5PWpGmcvPYOplqKBlkLD7LNcdflncB9sAQl+SMtYbjCpH2DQGtl9ni4NfgZT3bBg=="
   },
   "@iris/identity": {
     "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.9/iris-identity-0.4.0.tgz",
@@ -88,11 +92,17 @@ const directReleases = new Set([
   '@iris/svelte-ui', '@iris/identity', '@hashtree/core', '@hashtree/dexie',
   '@hashtree/worker', 'nostr-pubsub', 'nostr-social-graph',
 ])
+const devReleases = new Set([
+  '@iris/release-tools',
+])
 const packages = lockfile.split('\npackages:\n')[1]?.split('\nsnapshots:\n')[0] ?? ''
 const packageKeys = [...packages.matchAll(/^  '?([^'\n]+?)'?:\s*$/gm)].map(match => match[1])
 
 for (const [name, release] of Object.entries(releases)) {
   if ((directReleases.has(name) || manifest.dependencies?.[name] !== undefined) && manifest.dependencies?.[name] !== release.url) {
+    throw new Error(`${name} must use immutable release ${release.url}`)
+  }
+  if ((devReleases.has(name) || manifest.devDependencies?.[name] !== undefined) && manifest.devDependencies?.[name] !== release.url) {
     throw new Error(`${name} must use immutable release ${release.url}`)
   }
 
@@ -106,7 +116,7 @@ for (const [name, release] of Object.entries(releases)) {
     throw new Error(`${name} has an unapproved nested resolution`)
   }
   // Some complete FIPS cohort overrides are not reached by this browser app.
-  if (!resolutions.length && manifest.dependencies?.[name] === undefined) continue
+  if (!resolutions.length && manifest.dependencies?.[name] === undefined && manifest.devDependencies?.[name] === undefined) continue
   const start = Math.max(lockfile.indexOf(`  '${key}':`), lockfile.indexOf(`  ${key}:`))
   const end = lockfile.indexOf('\n\n', start)
   const entry = start >= 0 ? lockfile.slice(start, end < 0 ? undefined : end) : ''
