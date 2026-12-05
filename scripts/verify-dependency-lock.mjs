@@ -42,8 +42,8 @@ const releases = {
     "integrity": "sha512-IyKFURj8G8iN7Vg1wcCrtfZt4hHeZoxPLfQOMcHXH4K1Xdymj/lJtbL5mxoCN2g8gsjAYJDuCkNocpdfP2vWPw=="
   },
   "nostr-pubsub": {
-    "url": "https://github.com/mmalmi/nostr-pubsub/releases/download/nostr-pubsub-ts-v0.5.46/nostr-pubsub-0.5.46.tgz",
-    "integrity": "sha512-mHOa/ZKHaL5FnZsuWFxjlc/4SgEcYikkU2XBrMmIKuAdJWINqc//bYiIHrFtUnx7N89CzhTF4Xw+uu6COnPmdA=="
+    "url": "https://github.com/mmalmi/nostr-pubsub/releases/download/nostr-pubsub-ts-v0.5.47/nostr-pubsub-0.5.47.tgz",
+    "integrity": "sha512-Ytdc5qK+OWFjfnCtr5jQTaSc7r9fM/f8+B1BLNgYZH75XgvxtNPSPrRS6i/v7MoRbSNT6dqRnrIl/EBq7487mw=="
   },
   "nostr-social-graph": {
     "url": "https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.6/nostr-social-graph-4.2.6.tgz",

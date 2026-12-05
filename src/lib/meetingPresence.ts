@@ -1,4 +1,7 @@
-import { verifyEvent, type Event } from 'nostr-tools'
+import type { Event } from 'nostr-tools'
+import { verifyEvent, warmupVerifier } from 'nostr-pubsub/verify'
+
+void warmupVerifier()
 import { canonicalPeer } from './meetingTransport'
 
 export const MEETING_BINDING_KIND = 25051
