@@ -26,11 +26,11 @@ const releases = {
     "integrity": "sha512-ZZ7qRjOXl+7fLqsSrWEn9eOysrsbXDsHQz6uxZZw+4wnw3qZXi3xHVdWAia7ykTmFm3euDjNHA+raG33xjacWg=="
   },
   "@hashtree/core": {
-    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.67/hashtree-core-0.4.4.tgz",
+    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.66/hashtree-core-0.4.4.tgz",
     "integrity": "sha512-Sh/YAsJ9mLzxijY2GCXppkVaxRdFrIg/xtMybJ4Finv/BS81UBeCFtjwU35scB2BPgemACQQ4+u+qp1Zcsy1Eg=="
   },
   "@hashtree/dexie": {
-    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.67/hashtree-dexie-0.1.16.tgz",
+    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.66/hashtree-dexie-0.1.16.tgz",
     "integrity": "sha512-nB7j5A2zmxspqds0g7eYW7Bcs31RN+lNs74PxpciINOwbCd2v4EwCjrCGUvkIMfMFHaf2PaBlAyvS7nRxkMurg=="
   },
   "@hashtree/worker": {
@@ -46,23 +46,23 @@ const releases = {
     "integrity": "sha512-JND4ImunW/tH8SotXjWqvgXH0sCEX2xYiRHwAWnBRN2zkDk0WPmMcrK3qBIztGML03uMv4Dfjl8M5K/ykBKz1A=="
   },
   "@hashtree/index": {
-    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.67/hashtree-index-0.1.23.tgz",
+    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.66/hashtree-index-0.1.23.tgz",
     "integrity": "sha512-+Pf/5tEuPKnhIy+TxkN2TXAemwggTmsaXb3VTLRg3VzDsuROTEXJSAQYG82r4oGhbNvcXACOk7t1oP7ccoAIBA=="
   },
   "@hashtree/collection": {
-    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.67/hashtree-collection-0.2.15.tgz",
+    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.66/hashtree-collection-0.2.15.tgz",
     "integrity": "sha512-mrMmBT8kubM0NnYQm8ecobsEDS0eHZWW+ALnn9vvJYkIW1uf9eRu4ijNokiVwhg1tOSf4AMk0w+97y9pLM/UwA=="
   },
   "@hashtree/mesh": {
-    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.67/hashtree-mesh-0.3.4.tgz",
+    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.66/hashtree-mesh-0.3.4.tgz",
     "integrity": "sha512-Hd4A4xsX4Yt3oAaSBY79K7dVSsTDB52T10IO87RODV6DUAutgxqALIV4//xkgt4bevB9q1lIACLjSB3Ry5b0Kg=="
   },
   "@hashtree/nostr": {
-    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.67/hashtree-nostr-0.2.14.tgz",
+    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.66/hashtree-nostr-0.2.14.tgz",
     "integrity": "sha512-gOmPIWQOD9wqEU2D5IMFDUeEDOeLmekBfRmSZfeKxgG1+dBoRDcLpZKQPYSXBzXbEjpJ9/wDLkmxO8T8QgOZhw=="
   },
   "@hashtree/nostr-pubsub": {
-    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.67/hashtree-nostr-pubsub-0.1.20.tgz",
+    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.66/hashtree-nostr-pubsub-0.1.20.tgz",
     "integrity": "sha512-3m1ghJbzpFc++N9o5thucT+ueZwO4R9iPlZ3TVrKAKV2MJY0CvYwdAXD7pIt+MULiOf7RL+n6ouwO/0n2h+koQ=="
   },
   "@fips/browser": {
@@ -78,8 +78,8 @@ const releases = {
     "integrity": "sha512-3U4JERiu2ft18wtMu3wNExJ5RiRGiBag1dz+98lnHF3+8vehqc3H1UprgNE1sKZNBdm3212Q55YMDwtIFKnhuA=="
   },
   "@fips/tcp": {
-    "url": "https://github.com/mmalmi/fips-tcp/releases/download/fips-tcp-ts-v0.2.8/fips-tcp-0.2.8.tgz",
-    "integrity": "sha512-+rvkZ+EhyTAi+OhHw4UFpvJE7sOW74UY9Eu/+AsISDAlngZMBtDJS3EF7XD29eMbnDtjl0VhCcc+dlDUysbqNQ=="
+    "url": "https://github.com/mmalmi/fips-tcp/releases/download/fips-tcp-ts-v0.2.9/fips-tcp-0.2.9.tgz",
+    "integrity": "sha512-Nw4UVlH20mUXZSN0I5YcilDMA3zaYKx+etTx0+RNm1xCiwlFKnbP0yfqd4eygZWhxbQj1TFC5nFhS6xsMJ2N/w=="
   }
 }
 
