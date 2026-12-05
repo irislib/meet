@@ -56,9 +56,9 @@
     "@hashtree/worker": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.67/hashtree-worker-0.4.38.tgz",
     "nostr-pubsub": "https://github.com/mmalmi/nostr-pubsub/releases/download/nostr-pubsub-ts-v0.5.46/nostr-pubsub-0.5.46.tgz",
     "nostr-social-graph": "https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.6/nostr-social-graph-4.2.6.tgz",
-    "@fips/core": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.69/fips-core-0.0.64.tgz",
-    "@fips/transport-webrtc": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.69/fips-transport-webrtc-0.0.68.tgz",
-    "@fips/transport-websocket": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.69/fips-transport-websocket-0.0.22.tgz"
+    "@fips/core": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.70/fips-core-0.0.65.tgz",
+    "@fips/transport-webrtc": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.70/fips-transport-webrtc-0.0.69.tgz",
+    "@fips/transport-websocket": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.70/fips-transport-websocket-0.0.23.tgz"
   },
   "pnpm": {
     "patchedDependencies": {
@@ -76,12 +76,12 @@
       "@hashtree/nostr": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.66/hashtree-nostr-0.2.14.tgz",
       "@hashtree/nostr-pubsub": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.66/hashtree-nostr-pubsub-0.1.20.tgz",
       "@hashtree/worker": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.67/hashtree-worker-0.4.38.tgz",
-      "@fips/core": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.69/fips-core-0.0.64.tgz",
-      "@fips/browser": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.69/fips-browser-0.0.29.tgz",
-      "@fips/transport-ethernet": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.69/fips-transport-ethernet-0.0.46.tgz",
-      "@fips/transport-memory": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.69/fips-transport-memory-0.0.24.tgz",
-      "@fips/transport-webrtc": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.69/fips-transport-webrtc-0.0.68.tgz",
-      "@fips/transport-websocket": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.69/fips-transport-websocket-0.0.22.tgz",
+      "@fips/core": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.70/fips-core-0.0.65.tgz",
+      "@fips/browser": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.70/fips-browser-0.0.30.tgz",
+      "@fips/transport-ethernet": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.70/fips-transport-ethernet-0.0.47.tgz",
+      "@fips/transport-memory": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.70/fips-transport-memory-0.0.25.tgz",
+      "@fips/transport-webrtc": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.70/fips-transport-webrtc-0.0.69.tgz",
+      "@fips/transport-websocket": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.70/fips-transport-websocket-0.0.23.tgz",
       "nostr-pubsub": "https://github.com/mmalmi/nostr-pubsub/releases/download/nostr-pubsub-ts-v0.5.46/nostr-pubsub-0.5.46.tgz",
       "nostr-social-graph": "https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.6/nostr-social-graph-4.2.6.tgz",
       "@fips/tcp": "https://github.com/mmalmi/fips-tcp/releases/download/fips-tcp-ts-v0.2.9/fips-tcp-0.2.9.tgz",
