@@ -50,7 +50,7 @@
     "@noble/secp256k1": "^3.1.0",
     "minidenticons": "^4.2.1",
     "nostr-tools": "2.23.12",
-    "@iris/identity": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.30/iris-identity-0.5.5.tgz",
+    "@iris/identity": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.31/iris-identity-0.6.0.tgz",
     "@hashtree/core": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.71/hashtree-core-0.4.6.tgz",
     "@hashtree/dexie": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.72/hashtree-dexie-0.1.18.tgz",
     "@hashtree/worker": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.75/hashtree-worker-0.4.44.tgz",

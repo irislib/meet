@@ -10,9 +10,8 @@
     loginWithSharedAccount,
   } from '../lib/identity'
   import {
-    getSharedLoginClient,
     isSharedLoginEnabled,
-    isSharedLoginUnavailableError,
+    sharedLogin,
     type SharedLoginAccount,
   } from '../lib/sharedLogin'
   import { isInMeeting } from '../lib/meeting'
@@ -36,8 +35,8 @@
       inputEl.focus()
     }
     if (isSharedLoginEnabled()) {
-      void getSharedLoginClient().listAccounts({ timeoutMs: 3_500 })
-        .then(accounts => { sharedAccounts = accounts })
+      void sharedLogin.getSession({ timeoutMs: 3_500 })
+        .then(session => { sharedAccounts = session.accounts })
         .catch(() => {})
     }
   })
@@ -85,17 +84,12 @@
     loading = true
     error = ''
     try {
-      if (isSharedLoginEnabled()) {
-        try {
-          await createSharedIdentity(displayName || null)
-          dispatch('login')
-          return
-        } catch (e) {
-          if (!isSharedLoginUnavailableError(e)) throw e
-        }
+      if (isSharedLoginEnabled() && await createSharedIdentity(displayName || null)) {
+        dispatch('login')
+        return
       }
       const { privkey } = generateNewIdentity()
-      await loginWithPrivkey(privkey, displayName || null)
+      await loginWithPrivkey(privkey, displayName || null, { localOnly: true })
       dispatch('login')
     } catch (e) {
       error = e instanceof Error ? e.message : 'Failed to generate identity'
