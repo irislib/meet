@@ -18,8 +18,8 @@ const releases = {
     "integrity": "sha512-UZy48N4j7GZVYkdwH0frLXgLiOIfB7XsUSo67ef6NdHrb3vjgNFF7vIRUH5nthEPHwn6WH1TiCiEYTofFndnlQ=="
   },
   "@iris/release-tools": {
-    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.20/iris-release-tools-0.1.3.tgz",
-    "integrity": "sha512-Kq0zM8bn5TWBpIE+nlgImg8QQxMk1UnCwMz/24aFglx5rKRUxT5ryjZKmw/yIEZhBelBR9sg4FgHcQ43gBKj/w=="
+    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.26/iris-release-tools-0.2.0.tgz",
+    "integrity": "sha512-aLOjLXDd+upkljZ/SV6EIipsjl023GaPb4TdycJPtjCify3rvI6Nen2TybnykGeJDOy93mcUUBBJNaIdCf1TmA=="
   },
   "@iris/svelte-ui": {
     "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.20/iris-svelte-ui-0.1.8.tgz",

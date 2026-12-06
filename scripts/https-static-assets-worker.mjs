@@ -1,3 +1,5 @@
+import { shouldRedirectToHttps } from '@iris/release-tools/staticAssetsWorker';
+
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval' blob:",
@@ -23,31 +25,6 @@ export const SECURITY_HEADERS = Object.freeze({
   'permissions-policy': 'camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()',
   'cross-origin-opener-policy': 'same-origin',
 });
-
-/** @param {Request & { cf?: { tlsVersion?: string } }} request */
-function forwardedScheme(request) {
-  const forwardedProto = request.headers.get('x-forwarded-proto');
-  if (forwardedProto) return forwardedProto.toLowerCase();
-
-  const visitor = request.headers.get('cf-visitor');
-  if (!visitor) return '';
-  try {
-    const parsed = JSON.parse(visitor);
-    return typeof parsed.scheme === 'string' ? parsed.scheme.toLowerCase() : '';
-  } catch {
-    return '';
-  }
-}
-
-/**
- * @param {Request & { cf?: { tlsVersion?: string } }} request
- * @param {URL} url
- */
-function shouldRedirectToHttps(request, url) {
-  const scheme = forwardedScheme(request);
-  if (request.cf && !request.cf.tlsVersion) return true;
-  return scheme === 'http' || (!scheme && url.protocol === 'http:');
-}
 
 /** @param {Response} response */
 export function applySecurityHeaders(response) {
