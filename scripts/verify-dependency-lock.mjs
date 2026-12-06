@@ -26,8 +26,8 @@ const releases = {
     "integrity": "sha512-ZU0l/W71JMhtSN51w1Yx58MPxGQoQi2Jwj+nr++cgUvHmCG8jq8aiKX34evsZO1tKSyPZ9bmgqb3t2e/IR1kGA=="
   },
   "@iris/identity": {
-    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-identity-0.5.4.tgz",
-    "integrity": "sha512-bmNQVR9SkTgGYKyvYBVzq6I/kyEUacj84gSLPMBdsoKv23eQBQn6d1iqcn14+BmEp+uGHRpqfB9e0f8x7bjorQ=="
+    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.30/iris-identity-0.5.5.tgz",
+    "integrity": "sha512-iaDVolfkja8mxBIxcvXwaevT0TbnYdAKufQAPxqX6zlP4Mv1o+1pxCeLj+pMuU21xTx9VBxSQ7A5h9go7FWJfw=="
   },
   "@hashtree/core": {
     "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.71/hashtree-core-0.4.6.tgz",
@@ -38,16 +38,16 @@ const releases = {
     "integrity": "sha512-hOtLKDVpyjfCTc3psPzxCbZvNNIpSFajqoOQ7Wvql5AIusY90OEkX7MeSNwy8ui+Nf4n+WwzWTmjeyQ7CLx7+A=="
   },
   "@hashtree/worker": {
-    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.72/hashtree-worker-0.4.41.tgz",
-    "integrity": "sha512-Rj4wWDsDiMjWZFFFVkWR8Lo5H63DXCjw5DF5s4ur1QXRbya4Zr4rQT1XeZbzcgZ6DaUdnKx4WlxqwqXnBykjnA=="
+    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.75/hashtree-worker-0.4.44.tgz",
+    "integrity": "sha512-EyQZZtjahmk8rYtry1ZA8gxtd622vT3LQLkYKxRprfVUFQKweONpqwwD9bB1mOOUVVN+jFYywpp716Wf0CbSfg=="
   },
   "nostr-pubsub": {
-    "url": "https://github.com/mmalmi/nostr-pubsub/releases/download/nostr-pubsub-ts-v0.5.47/nostr-pubsub-0.5.47.tgz",
-    "integrity": "sha512-Ytdc5qK+OWFjfnCtr5jQTaSc7r9fM/f8+B1BLNgYZH75XgvxtNPSPrRS6i/v7MoRbSNT6dqRnrIl/EBq7487mw=="
+    "url": "https://github.com/mmalmi/nostr-pubsub/releases/download/nostr-pubsub-ts-v0.5.50/nostr-pubsub-0.5.50.tgz",
+    "integrity": "sha512-aKdeuCT203ciEiJ4Xn9VDIvBVCyBEOjWnczx054AOt5I/6OwwbTm2xyOi4nMQs7yUbR6r6C9kXOQg8WlWT7Wtw=="
   },
   "nostr-social-graph": {
-    "url": "https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.9/nostr-social-graph-4.2.9.tgz",
-    "integrity": "sha512-G5g78+/8jVgDNnL/Bf5mnvPELP0O7buHdRlw4Y4hEsMoMebcudju9vNINmBb8jUYiVMHIT668t5aXXPMfLj/Vw=="
+    "url": "https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.10/nostr-social-graph-4.2.10.tgz",
+    "integrity": "sha512-/zhmWzwf++mvZrNfBLZsf8zuLxNibNu1ry2F6we+b6hxfIk1jiuIMn/3zfQuFDDawsTUq7ilFMuKdAqpcyV0yg=="
   },
   "@hashtree/index": {
     "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.66/hashtree-index-0.1.23.tgz",
@@ -66,8 +66,8 @@ const releases = {
     "integrity": "sha512-/aMg17PV6wyOK0Swerd9FJr9idI65FFChSfHHK9HICZfgvJMhbHlFUXdAKizX9fECEA+Dw+AHVtrKvWBOPImLQ=="
   },
   "@hashtree/nostr-pubsub": {
-    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.71/hashtree-nostr-pubsub-0.1.21.tgz",
-    "integrity": "sha512-erMcfS+TIOQXtIulV/F8IXet6ihjH9uYFFcQIRT7QEN+xl6X6QpnlfnhPX0Ko18LgmgrN7/rcpbWcLBN5jzXug=="
+    "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.75/hashtree-nostr-pubsub-0.1.22.tgz",
+    "integrity": "sha512-IrnhcDe1FsrU7pTn1HR8TnyeE26cd1SRjRY7lcMhCSZgrnrw9f/Dn8C9qiHuJODYZumEy3F3fT0AZW4bDjf4zA=="
   },
   "@fips/browser": {
     "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.70/fips-browser-0.0.30.tgz",
