@@ -55,8 +55,8 @@ importers:
         specifier: https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.72/hashtree-worker-0.4.41.tgz
         version: https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.72/hashtree-worker-0.4.41.tgz(nostr-social-graph@https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.9/nostr-social-graph-4.2.9.tgz(typescript@5.9.3))(typescript@5.9.3)
       '@iris/identity':
-        specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.9/iris-identity-0.4.0.tgz
-        version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.9/iris-identity-0.4.0.tgz(nostr-social-graph@https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.9/nostr-social-graph-4.2.9.tgz(typescript@5.9.3))(typescript@5.9.3)
+        specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.25/iris-identity-0.5.3.tgz
+        version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.25/iris-identity-0.5.3.tgz(nostr-social-graph@https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.9/nostr-social-graph-4.2.9.tgz(typescript@5.9.3))(typescript@5.9.3)
       '@iris/svelte-ui':
         specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.20/iris-svelte-ui-0.1.8.tgz
         version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.20/iris-svelte-ui-0.1.8.tgz(svelte@5.60.2)
@@ -869,9 +869,9 @@ packages:
   '@iconify/utils@3.1.8':
     resolution: {integrity: sha512-+O6OVI44LJv3GEgH9SLfRiT0lII6WQtIaoUDj3/likUG8+Dc9DR6Q9UXs3d63wi7bYi+ogAlqZ/L2EhDeebHTA==}
 
-  '@iris/identity@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.9/iris-identity-0.4.0.tgz':
-    resolution: {integrity: sha512-ZZ7qRjOXl+7fLqsSrWEn9eOysrsbXDsHQz6uxZZw+4wnw3qZXi3xHVdWAia7ykTmFm3euDjNHA+raG33xjacWg==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.9/iris-identity-0.4.0.tgz}
-    version: 0.4.0
+  '@iris/identity@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.25/iris-identity-0.5.3.tgz':
+    resolution: {integrity: sha512-Ob6gFgfy2wqt5AweKqJq4ut+M5LiUQjnup7fLkZ5NegFStRBXkvkglcJAN6WT3wG28wGVc/aIX2+rOCU54YyKw==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.25/iris-identity-0.5.3.tgz}
+    version: 0.5.3
     peerDependencies:
       nostr-social-graph: '*'
 
@@ -3596,7 +3596,7 @@ snapshots:
       '@iconify/types': 2.0.0
       import-meta-resolve: 4.2.0
 
-  '@iris/identity@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.9/iris-identity-0.4.0.tgz(nostr-social-graph@https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.9/nostr-social-graph-4.2.9.tgz(typescript@5.9.3))(typescript@5.9.3)':
+  '@iris/identity@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.25/iris-identity-0.5.3.tgz(nostr-social-graph@https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.9/nostr-social-graph-4.2.9.tgz(typescript@5.9.3))(typescript@5.9.3)':
     dependencies:
       nostr-social-graph: https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.9/nostr-social-graph-4.2.9.tgz(typescript@5.9.3)
       nostr-tools: 2.23.12(typescript@5.9.3)

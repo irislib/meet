@@ -1,6 +1,20 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from 'svelte'
-  import { hasNip07, loginWithRemoteSigner, loginWithNip07, loginWithPrivkey, generateNewIdentity } from '../lib/identity'
+  import {
+    createSharedIdentity,
+    generateNewIdentity,
+    hasNip07,
+    loginWithNip07,
+    loginWithPrivkey,
+    loginWithRemoteSigner,
+    loginWithSharedAccount,
+  } from '../lib/identity'
+  import {
+    getSharedLoginClient,
+    isSharedLoginEnabled,
+    isSharedLoginUnavailableError,
+    type SharedLoginAccount,
+  } from '../lib/sharedLogin'
   import { isInMeeting } from '../lib/meeting'
 
   const dispatch = createEventDispatcher()
@@ -10,6 +24,7 @@
   let loading = false
   let error = ''
   let inputEl: HTMLInputElement
+  let sharedAccounts: SharedLoginAccount[] = []
 
   const supportsNip07 = hasNip07()
   const hasMeetingInUrl = isInMeeting()
@@ -19,6 +34,11 @@
     const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0
     if (!isTouchDevice && inputEl) {
       inputEl.focus()
+    }
+    if (isSharedLoginEnabled()) {
+      void getSharedLoginClient().listAccounts({ timeoutMs: 3_500 })
+        .then(accounts => { sharedAccounts = accounts })
+        .catch(() => {})
     }
   })
 
@@ -47,10 +67,33 @@
     }
   }
 
+  async function handleSharedAccountLogin(account: SharedLoginAccount) {
+    if (loading) return
+    loading = true
+    error = ''
+    try {
+      await loginWithSharedAccount(account.pubkey, account.name || displayName.trim() || null)
+      dispatch('login')
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'Failed to sign in with Iris Login'
+    } finally {
+      loading = false
+    }
+  }
+
   async function handleGenerateIdentity() {
     loading = true
     error = ''
     try {
+      if (isSharedLoginEnabled()) {
+        try {
+          await createSharedIdentity(displayName || null)
+          dispatch('login')
+          return
+        } catch (e) {
+          if (!isSharedLoginUnavailableError(e)) throw e
+        }
+      }
       const { privkey } = generateNewIdentity()
       await loginWithPrivkey(privkey, displayName || null)
       dispatch('login')
@@ -96,6 +139,15 @@
         {/if}
         <button class="btn-ghost w-full" on:click={() => existing = false} disabled={loading}>Back</button>
       {:else}
+        {#each sharedAccounts as account (account.pubkey)}
+          <button
+            class="btn-secondary w-full"
+            on:click={() => handleSharedAccountLogin(account)}
+            disabled={loading}
+          >
+            Continue as {account.name || `${account.npub.slice(0, 12)}…`}
+          </button>
+        {/each}
         <button class="btn-primary w-full" on:click={handleGenerateIdentity} disabled={loading}>
           {hasMeetingInUrl ? 'Join Meeting' : 'Join'}
         </button>

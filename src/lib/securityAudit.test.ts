@@ -53,6 +53,7 @@ describe('iris-meet security audit regressions', () => {
       expect(assetRes.headers.get(header)).toBe(value)
     }
     const csp = assetRes.headers.get('content-security-policy')!
+    expect(csp).toContain("frame-src 'self' https://login.iris.to")
     expect(csp).toContain("object-src 'none'")
     expect(csp).toContain("frame-ancestors 'none'")
     expect(csp).toContain("'wasm-unsafe-eval'")

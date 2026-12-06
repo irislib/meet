@@ -9,6 +9,7 @@
   import { copyToClipboard } from '@iris/svelte-ui/clipboard'
   import { nip19 } from 'nostr-tools'
   import { identity, autoLogin, getLocalProfileNsec, logout } from './lib/identity'
+  import { getSharedLoginBackupUrl, getSharedLoginOrigin } from './lib/sharedLogin'
   import { parseMeetingFromHash, currentMeeting, leaveMeeting, type Meeting } from './lib/meeting'
 
   type View = 'login' | 'home' | 'meeting'
@@ -222,6 +223,16 @@
           >
             {#snippet profileName(profile)}<Name pubkey={profile.id} />{/snippet}
             {#snippet profileAvatar(profile)}<Avatar pubkey={profile.id} size={36} />{/snippet}
+            {#if $identity?.isSharedLogin}
+              <a
+                href={getSharedLoginBackupUrl(nip19.npubEncode($identity.pubkey), getSharedLoginOrigin())}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn-secondary w-full inline-flex items-center justify-center mt-3"
+              >
+                Back up on login.iris.to
+              </a>
+            {/if}
           </ProfileSettings>
         {/if}
       </dialog>

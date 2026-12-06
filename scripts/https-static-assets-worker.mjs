@@ -7,6 +7,7 @@ export const CONTENT_SECURITY_POLICY = [
   "media-src 'self' blob:",
   "connect-src 'self' wss: https:",
   "font-src 'self' data:",
+  "frame-src 'self' https://login.iris.to",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
