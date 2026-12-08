@@ -46,8 +46,8 @@ const releases = {
     "integrity": "sha512-qwGxw9bL5W/5ialE9owQuBQoKytdluwMKoIbWXTjaxXBXLKn4xPMNJpzI1NgiEEJM2pb/e66XjAJlvGqev60cQ=="
   },
   "nostr-social-graph": {
-    "url": "https://github.com/mmalmi/nostr-social-graph/releases/download/v4.2.10/nostr-social-graph-4.2.10.tgz",
-    "integrity": "sha512-/zhmWzwf++mvZrNfBLZsf8zuLxNibNu1ry2F6we+b6hxfIk1jiuIMn/3zfQuFDDawsTUq7ilFMuKdAqpcyV0yg=="
+    "url": "https://github.com/mmalmi/nostr-social-graph/releases/download/v4.3.1/nostr-social-graph-4.3.1.tgz",
+    "integrity": "sha512-mWFoEL2oToiWPIrm708y/sxlVlJweWPo2f8HRQ2GWa6lsjQTtPvWRc3rkGq8J/hpJbZdBZhqCDXcLTKwtfVtwA=="
   },
   "@hashtree/index": {
     "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.66/hashtree-index-0.1.23.tgz",
