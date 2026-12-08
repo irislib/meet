@@ -14,7 +14,7 @@ import { authenticatedMeetingPeer, canonicalPeer, MeetingTransport } from './mee
 import { MeetingMedia } from './meetingMedia'
 import { MEETING_BINDING_KIND, readMeetingPresence } from './meetingPresence'
 import { MEETING_PRESENCE_KIND, PRESENCE_PUBLISH_OPTIONS, startMeetingDiscovery } from './meetingDiscovery'
-import type { PeerSubscription } from './callSubscriptions'
+import type { PeerSubscription } from '@iris/calls/subscriptions'
 
 export type ConnectionState = 'connecting' | 'connected' | 'failed'
 export interface Participant {
@@ -250,7 +250,7 @@ export async function joinRoom(secret: string) {
     finally { for (const connection of connections) connection.close() }
   }
   const localPeer = canonicalPeer(peer)
-  const directAddresses = new Map<string, { address: string; dialAfter: number }>()
+  const directAddresses = new Map<string, { address: string; dialAfter: number; dialing: boolean; failures: number }>()
   const established = new Map<string, Set<string>>()
   node.on('peer', value => {
     const event = value as PeerEvent & { peerId?: string }
@@ -261,6 +261,11 @@ export async function joinRoom(secret: string) {
     if (event.state === 'connected') {
       paths.add(event.remoteAddr.addr)
       established.set(id, paths)
+      const remote = directAddresses.get(id)
+      if (remote) {
+        remote.failures = 0
+        remote.dialAfter = 0
+      }
     } else {
       paths.delete(event.remoteAddr.addr)
       if (paths.size === 0) established.delete(id)
@@ -276,9 +281,29 @@ export async function joinRoom(secret: string) {
   }
   const connectDirect = (peer: string) => {
     const remote = directAddresses.get(peer)
-    if (run === generation && remote && performance.now() >= remote.dialAfter && transport.hasPeer(peer) && !established.has(peer)) {
-      void node.connect({ transport: 'webrtc', addr: remote.address }).catch(() => {})
+    if (
+      run !== generation
+      || !remote
+      || remote.dialing
+      || performance.now() < remote.dialAfter
+      || !transport.hasPeer(peer)
+      || established.has(peer)
+    ) {
+      return
     }
+    remote.dialing = true
+    void node.connect({ transport: 'webrtc', addr: remote.address }).then(
+      () => {
+        remote.failures = 0
+      },
+      () => {
+        remote.failures++
+        const backoffMs = Math.min(60_000, 5_000 * 2 ** (remote.failures - 1))
+        remote.dialAfter = performance.now() + backoffMs
+      },
+    ).finally(() => {
+      remote.dialing = false
+    })
   }
   const isMobile = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && typeof window !== 'undefined' && window.innerWidth < 768
   const maxVideoDecoders = (import.meta.env.DEV && typeof window !== 'undefined' ? (window as any).__MEETING_MAX_VIDEO_DECODERS : undefined) ?? (isMobile ? 4 : 9)
@@ -421,7 +446,7 @@ export async function joinRoom(secret: string) {
           addProfileToCache({ pubkey: owner, name: data.name, display_name: data.name })
           // Give one endpoint the first offer. The other can dial on a later
           // heartbeat if the preferred endpoint can only accept connections.
-          directAddresses.set(peer, { address: data.address, dialAfter: localPeer < peer ? 0 : performance.now() + 1500 })
+          directAddresses.set(peer, { address: data.address, dialAfter: localPeer < peer ? 0 : performance.now() + 1500, dialing: false, failures: 0 })
           room.discovery?.refreshPeers()
           await media.addPeer(peer)
           if (run === generation) schedulePresence()

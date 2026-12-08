@@ -45,6 +45,7 @@
     "@types/ws": "8.18.1"
   },
   "dependencies": {
+    "@iris/calls": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.36/iris-calls-0.1.1.tgz",
     "@iris/svelte-ui": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-svelte-ui-0.1.9.tgz",
     "@noble/hashes": "^2.2.0",
     "@noble/secp256k1": "^3.1.0",

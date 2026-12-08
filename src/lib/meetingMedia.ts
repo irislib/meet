@@ -1,13 +1,13 @@
-import { CallOpus, isDtxPacket } from './callOpus'
-import { callAudioWorklet } from './callAudioWorklet'
-import { LAYER_PROFILES, layerVideoGeometry, type SimulcastLayerName } from './callQuality'
+import { CallOpus, isDtxPacket } from '@iris/calls/opus'
+import { callAudioWorklet } from '@iris/calls/audioWorklet'
+import { LAYER_PROFILES, layerVideoGeometry, type SimulcastLayerName } from '@iris/calls/quality'
 import {
   TRACK_AUDIO,
   TRACK_SCREEN,
   TRACK_VIDEO_HIGH,
   TRACK_VIDEO_LOW,
   type TrackId,
-} from './callProtocolV4'
+} from '@iris/calls/protocolV4'
 import type { LayerBitrates, MediaDemand, TransportMediaFrame } from './meetingTransport'
 
 interface Receiver {
@@ -513,7 +513,7 @@ export class MeetingMedia {
         ? slot.nextCaptureAt + intervalMs
         : now + intervalMs
       const frame = this.captureFrame(slot, timestamp)
-      const keyFrame = slot.forceKey || now - slot.lastKey >= 1000
+      const keyFrame = slot.forceKey || now - slot.lastKey >= 3000
       if (keyFrame) { slot.forceKey = false; slot.lastKey = now }
       try { slot.encoder.encode(frame, { keyFrame }) }
       finally { frame.close() }
@@ -634,7 +634,9 @@ export class MeetingMedia {
               ctx!.drawImage(decoded, 0, 0)
               if (!r.videoTrack) {
                 r.videoTrack = r.canvas.captureStream(0).getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
-                r.stream.addTrack(r.videoTrack)
+                // Rewrap audio + video into a fresh MediaStream once on first decoded frame so mobile
+                // Chromium reliably attaches its video compositor pipeline when upgrading from audio-only.
+                r.stream = new MediaStream([...r.destination.stream.getAudioTracks(), r.videoTrack])
                 this.remoteStream(peer, r.stream)
               }
               r.videoTrack.requestFrame()
@@ -677,6 +679,7 @@ export class MeetingMedia {
     stopWorklet(r.node); r.destination.disconnect(); r.opus.close()
     if (r.decoder && r.decoder.state !== 'closed') r.decoder.close()
     r.stream.getTracks().forEach(track => track.stop())
+    r.destination.stream.getTracks().forEach(track => track.stop())
     this.receivers.delete(peer); this.syncDebugStats()
   }
 

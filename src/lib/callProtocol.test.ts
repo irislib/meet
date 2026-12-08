@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CallMediaReceiver, encodeCallMedia, MAX_AUDIO_BYTES, MAX_VIDEO_BYTES } from './callProtocol'
+import { CallMediaReceiver, encodeCallMedia, MAX_AUDIO_BYTES, MAX_VIDEO_BYTES } from '@iris/calls/protocolV3'
 
 const room = 'ab'.repeat(16)
 

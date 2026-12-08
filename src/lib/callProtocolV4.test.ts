@@ -14,7 +14,7 @@ import {
   encodeCallV4,
   peekCallV4Header,
   senderTagFromPeer,
-} from './callProtocolV4'
+} from '@iris/calls/protocolV4'
 import {
   OriginCommitSigner,
   OriginCommitVerifier,
@@ -23,7 +23,7 @@ import {
   sealCallV4Frame,
   unwrapSenderKey,
   wrapSenderKey,
-} from './callCrypto'
+} from '@iris/calls/crypto'
 
 const room = 'ab'.repeat(16)
 

@@ -1,7 +1,7 @@
 import { fromHex, toHex, type FipsIdentity } from '@fips/core'
-import { CallMediaReceiver, encodeCallMedia, type MediaFrame } from './callProtocol'
-import { CallAdaptation } from './callAdaptation'
-import { LAYER_PROFILES, callEncoding } from './callQuality'
+import { CallMediaReceiver, encodeCallMedia, type MediaFrame } from '@iris/calls/protocolV3'
+import { CallAdaptation } from '@iris/calls/adaptation'
+import { LAYER_PROFILES, callEncoding } from '@iris/calls/quality'
 import {
   CallV4Receiver,
   FLAG_DISCARDABLE,
@@ -20,7 +20,7 @@ import {
   senderTagFromPeer,
   type CallV4Nack,
   type TrackId,
-} from './callProtocolV4'
+} from '@iris/calls/protocolV4'
 import {
   OriginCommitSigner,
   OriginCommitVerifier,
@@ -30,7 +30,7 @@ import {
   unwrapSenderKey,
   wrapSenderKey,
   type OriginCommitMessage,
-} from './callCrypto'
+} from '@iris/calls/crypto'
 import {
   ReceiverLayerGuard,
   aggregatePublisherDemand,
@@ -40,9 +40,9 @@ import {
   tracksToSubscription,
   type PeerSubscription,
   type VideoLayer,
-} from './callSubscriptions'
-import { CallForwarder, type CallForwarderStats, type ForwarderSubscriptionEntry } from './callForwarder'
-import { CallTopology, type CallTopologyMode, type PeerCapability } from './callTopology'
+} from '@iris/calls/subscriptions'
+import { CallForwarder, type CallForwarderStats, type ForwarderSubscriptionEntry } from '@iris/calls/forwarder'
+import { CallTopology, type CallTopologyMode, type PeerCapability } from '@iris/calls/topology'
 
 export const MEETING_PORT = 39512
 export const MAX_ROOM_PEERS = 64
@@ -317,7 +317,7 @@ export class MeetingTransport {
       this.keyRing.rotateLocalEpoch()
       this.originSigner = new OriginCommitSigner(this.identity, this.roomTag, this.localTag)
       this.originVerifier = new OriginCommitVerifier(this.roomTag)
-      this.v4Receiver = new CallV4Receiver(this.roomTag)
+      this.v4Receiver = new CallV4Receiver(this.roomTag, true)
       this.topology = new CallTopology(this.localPeer)
       this.topology.updateCapability(this.localCapability())
 
@@ -1039,7 +1039,7 @@ export class MeetingTransport {
             this.originVerified += verdict.verified
             if (verdict.forged > 0) {
               this.originForged += verdict.forged
-              const via = state.lastMediaVia || peer
+              const via = verdict.forgedPeers?.[0] || state.lastMediaVia || peer
               if (via !== peer) {
                 this.topology?.markHelperUnhealthy(via)
                 this.syncSubscriptions()
@@ -1202,11 +1202,12 @@ export class MeetingTransport {
     }
     const plaintext = openCallV4Frame(mediaKey, assembled, assembled.payload)
     if (!plaintext) return
+    if (!this.v4Receiver.acceptVerified(assembled)) return
 
     // Only update negotiated v4/route state AFTER AEAD authentication succeeds.
     state.v4 = true
     state.lastMediaVia = fromPeer
-    this.originVerifier?.observeFrame(assembled, assembled.payload)
+    this.originVerifier?.observeFrame(assembled, assembled.payload, fromPeer)
     this.heard(senderPeer, state)
     this.receivedFrames[assembled.trackId]++
 

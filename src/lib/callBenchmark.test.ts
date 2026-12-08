@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { performance } from 'node:perf_hooks'
 import { identityFromSecretKey, toHex } from '@fips/core'
-import { encodeCallMedia } from './callProtocol'
-import { CallForwarder } from './callForwarder'
-import { CallTopology } from './callTopology'
+import { encodeCallMedia } from '@iris/calls/protocolV3'
+import { CallForwarder } from '@iris/calls/forwarder'
+import { CallTopology } from '@iris/calls/topology'
 import {
   FLAG_ENCRYPTED,
   FLAG_KEYFRAME,
@@ -13,8 +13,8 @@ import {
   computeRoomTag,
   encodeCallV4,
   senderTagFromPeer,
-} from './callProtocolV4'
-import { SenderKeyRing, openCallV4Frame, sealCallV4Frame } from './callCrypto'
+} from '@iris/calls/protocolV4'
+import { SenderKeyRing, openCallV4Frame, sealCallV4Frame } from '@iris/calls/crypto'
 
 /**
  * Repeatable before/after scaling benchmark comparing legacy full-mesh IC03 vs

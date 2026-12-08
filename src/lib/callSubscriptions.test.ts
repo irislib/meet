@@ -4,8 +4,8 @@ import {
   aggregatePublisherDemand,
   computeViewportSubscriptions,
   type PeerSubscription,
-} from './callSubscriptions'
-import { TRACK_AUDIO, TRACK_SCREEN, TRACK_VIDEO_HIGH, TRACK_VIDEO_LOW } from './callProtocolV4'
+} from '@iris/calls/subscriptions'
+import { TRACK_AUDIO, TRACK_SCREEN, TRACK_VIDEO_HIGH, TRACK_VIDEO_LOW } from '@iris/calls/protocolV4'
 
 describe('receiver-driven viewport subscriptions and demand propagation', () => {
   it('subscribes HD in small rooms (<=4 total), thumbnails in larger grids, and caps video decoders', () => {

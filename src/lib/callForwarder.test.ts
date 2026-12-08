@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { generateIdentity, toHex } from '@fips/core'
-import { CallForwarder } from './callForwarder'
-import { CallTopology, type PeerCapability } from './callTopology'
+import { CallForwarder } from '@iris/calls/forwarder'
+import { CallTopology, type PeerCapability } from '@iris/calls/topology'
 import {
   CallV4Receiver,
   FLAG_DISCARDABLE,
@@ -13,8 +13,8 @@ import {
   computeRoomTag,
   encodeCallV4,
   senderTagFromPeer,
-} from './callProtocolV4'
-import { SenderKeyRing, openCallV4Frame, sealCallV4Frame } from './callCrypto'
+} from '@iris/calls/protocolV4'
+import { SenderKeyRing, openCallV4Frame, sealCallV4Frame } from '@iris/calls/crypto'
 
 const room = 'ab'.repeat(16)
 const roomTag = computeRoomTag(room)

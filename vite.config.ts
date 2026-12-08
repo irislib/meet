@@ -5,6 +5,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 export function runtimeChunk(id: string): string | undefined {
   if (!id.includes('/node_modules/')) return undefined
+  if (/\/@iris(?:\/|\+)calls(?:\/|\+|@)/.test(id)) return 'calls'
   if (/\/@fips(?:\/|\+)(?:core|transport-)/.test(id)) return 'fips'
   if (/\/(?:@hashtree|dexie|@msgpack)(?:\/|\+)/.test(id)) return 'storage'
   return 'vendor'

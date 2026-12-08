@@ -17,6 +17,10 @@ const releases = {
     "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.70/fips-transport-websocket-0.0.23.tgz",
     "integrity": "sha512-UZy48N4j7GZVYkdwH0frLXgLiOIfB7XsUSo67ef6NdHrb3vjgNFF7vIRUH5nthEPHwn6WH1TiCiEYTofFndnlQ=="
   },
+  "@iris/calls": {
+    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.36/iris-calls-0.1.1.tgz",
+    "integrity": "sha512-LLm0hl8zhd6wcFFs39/k/aTmJJeer/uUeuYicCjn4FwBDD5QkxAi9m08xtr+GlI/Zf3NQFmGepDDWskcZOJrsA=="
+  },
   "@iris/release-tools": {
     "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-release-tools-0.2.1.tgz",
     "integrity": "sha512-Zjiioz4noJzdfMrv6KCZ/htXIxugX+NPYT1Hl3BxdvGtudaJ2HWt7zrJz604NhaYdaoAoRkdh638jCgN6nxWnw=="
@@ -89,7 +93,7 @@ const releases = {
 
 const directReleases = new Set([
   '@fips/core', '@fips/transport-webrtc', '@fips/transport-websocket',
-  '@iris/svelte-ui', '@iris/identity', '@hashtree/core', '@hashtree/dexie',
+  '@iris/calls', '@iris/svelte-ui', '@iris/identity', '@hashtree/core', '@hashtree/dexie',
   '@hashtree/worker', 'nostr-pubsub', 'nostr-social-graph',
 ])
 const devReleases = new Set([

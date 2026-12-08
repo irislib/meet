@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import worker, { SECURITY_HEADERS } from '../../scripts/https-static-assets-worker.mjs'
 import { MAX_BINDING_AGE_MS, readMeetingPresence } from './meetingPresence'
 import { sanitizeProfile } from './profile'
-import { CallForwarder } from './callForwarder'
+import { CallForwarder } from '@iris/calls/forwarder'
 import {
   FLAG_ENCRYPTED,
   FLAG_KEYFRAME,
@@ -16,10 +16,10 @@ import {
   computeRoomTag,
   encodeCallV4,
   senderTagFromPeer,
-} from './callProtocolV4'
-import { OriginCommitVerifier, sealCallV4Frame } from './callCrypto'
+} from '@iris/calls/protocolV4'
+import { OriginCommitVerifier, sealCallV4Frame } from '@iris/calls/crypto'
 import { MAX_ROOM_PEERS, MeetingTransport, canonicalPeer, type MeetingEndpoint } from './meetingTransport'
-import { encodeCallMedia } from './callProtocol'
+import { encodeCallMedia } from '@iris/calls/protocolV3'
 import { autoLogin, identity } from './identity'
 import { decryptFromPeer, encryptForPeer } from './encryption'
 

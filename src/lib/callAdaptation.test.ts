@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CallAdaptation } from './callAdaptation'
-import { callVideoFramerate, callVideoSize } from './callQuality'
+import { CallAdaptation } from '@iris/calls/adaptation'
+import { callVideoFramerate, callVideoSize } from '@iris/calls/quality'
 
 const feedback = (feedback_seq: number, video_seq: number, received_frames: number) =>
   ({ feedback_seq, video_seq, received_frames, received_bytes: 10000, interval_ms: 1000 })

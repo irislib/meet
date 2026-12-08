@@ -7,7 +7,7 @@ import {
   TRACK_VIDEO_LOW,
   isCallV4Packet,
   type TrackId,
-} from './callProtocolV4'
+} from '@iris/calls/protocolV4'
 
 const room = 'ef'.repeat(16)
 

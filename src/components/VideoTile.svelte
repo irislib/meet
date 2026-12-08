@@ -19,15 +19,61 @@
   let videoElement: HTMLVideoElement
   let appliedSinkId: string | null = null
   let appliedSinkElement: HTMLVideoElement | null = null
+  let boundStream: MediaStream | null = null
+  let autoplayMuted = false
 
   function handleClick() {
     dispatch('click', { pubkey })
   }
 
+  function clearUnlockListeners() {
+    window.removeEventListener('pointerdown', handleUserUnlock)
+    window.removeEventListener('keydown', handleUserUnlock)
+  }
+
+  function handleUserUnlock() {
+    clearUnlockListeners()
+    autoplayMuted = false
+    if (videoElement && !muted) {
+      videoElement.muted = false
+      void videoElement.play().catch(() => {})
+    }
+  }
+
+  function ensurePlaying(el: HTMLVideoElement) {
+    el.muted = muted || autoplayMuted
+    const playPromise = el.play?.()
+    if (!playPromise || typeof playPromise.catch !== 'function') return
+    void playPromise.catch((err: unknown) => {
+      if (el !== videoElement) return
+      if (!muted && !autoplayMuted && err instanceof DOMException && err.name === 'NotAllowedError') {
+        autoplayMuted = true
+        el.muted = true
+        void el.play().catch(() => {})
+        window.addEventListener('pointerdown', handleUserUnlock, { once: true })
+        window.addEventListener('keydown', handleUserUnlock, { once: true })
+      }
+    })
+  }
+
+  function handleStreamTrackAdded() {
+    if (videoElement && videoElement.paused) ensurePlaying(videoElement)
+  }
+
   // Participant heartbeats update props without changing the stream. Assigning
   // the same srcObject again still restarts playback and briefly blanks video.
   $: if (videoElement && videoElement.srcObject !== stream) {
+    if (boundStream) boundStream.removeEventListener('addtrack', handleStreamTrackAdded)
+    boundStream = stream
     videoElement.srcObject = stream
+    if (stream) {
+      stream.addEventListener('addtrack', handleStreamTrackAdded)
+      ensurePlaying(videoElement)
+    }
+  }
+
+  $: if (videoElement && (videoEnabled || isScreenShare) && stream && videoElement.paused) {
+    ensurePlaying(videoElement)
   }
 
   // Apply audio output device (setSinkId) only when the device or element changes.
@@ -45,6 +91,11 @@
   }
 
   onDestroy(() => {
+    clearUnlockListeners()
+    if (boundStream) {
+      boundStream.removeEventListener('addtrack', handleStreamTrackAdded)
+      boundStream = null
+    }
     if (videoElement) {
       videoElement.srcObject = null
     }
@@ -64,7 +115,7 @@
       bind:this={videoElement}
       autoplay
       playsinline
-      {muted}
+      muted={muted || autoplayMuted}
       class="w-full h-full"
       class:hidden={!videoEnabled && !isScreenShare}
       class:object-cover={!isScreenShare}

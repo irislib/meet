@@ -90,3 +90,27 @@ it.each([{ rotation: 180, flip: false }, { rotation: 0, flip: true }, { rotation
     } finally { media.close() }
   },
 )
+
+it('spaces steady-state periodic keyframes to 3s while honoring immediate keyframe requests', async () => {
+  const { media, encode } = await startCamera()
+  try {
+    await vi.advanceTimersToNextTimerAsync()
+    expect(encode.mock.lastCall?.[2]).toEqual({ keyFrame: true })
+
+    // Advance 2s: frames should be delta frames, not 1s periodic keyframes.
+    await vi.advanceTimersByTimeAsync(2000)
+    const middleKeyframes = encode.mock.calls.slice(1).filter(call => call[2]?.keyFrame)
+    expect(middleKeyframes).toHaveLength(0)
+
+    // Advance past 3s: next periodic keyframe fires.
+    await vi.advanceTimersByTimeAsync(1100)
+    const periodicKeyframes = encode.mock.calls.slice(1).filter(call => call[2]?.keyFrame)
+    expect(periodicKeyframes.length).toBeGreaterThanOrEqual(1)
+
+    // Explicit keyframe request still fires on the very next encoded frame.
+    const before = encode.mock.calls.length
+    media.requestKeyframe()
+    await vi.advanceTimersToNextTimerAsync()
+    expect(encode.mock.calls[before]?.[2]).toEqual({ keyFrame: true })
+  } finally { media.close() }
+})

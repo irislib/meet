@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { MeetingTransport, type MeetingEndpoint } from './meetingTransport'
-import { encodeCallMedia } from './callProtocol'
+import { encodeCallMedia } from '@iris/calls/protocolV3'
 
 const room = 'ab'.repeat(16)
 const alice = `02${'11'.repeat(32)}`

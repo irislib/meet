@@ -30,8 +30,10 @@ describe('portable build config', () => {
 
   it('precaches WebAssembly codecs for offline calls instead of base64-inlining them into JS', () => {
     expect(configTextForTest()).toContain('wasm')
-    const callOpusSource = fs.readFileSync(path.resolve(process.cwd(), 'src', 'lib', 'callOpus.ts'), 'utf8')
+    const callOpusSource = fs.readFileSync(path.resolve(process.cwd(), 'node_modules', '@iris', 'calls', 'dist', 'opus.js'), 'utf8')
     expect(callOpusSource).not.toContain('?url&inline')
+    expect(callOpusSource).not.toContain('data:application/wasm')
+    expect(callOpusSource).toContain('opus.wasm')
   })
 
   it('keeps the HTML entrypoint free of root-absolute asset refs', () => {
