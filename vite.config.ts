@@ -13,6 +13,8 @@ export function runtimeChunk(id: string): string | undefined {
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Keep @iris/calls/opus unbundled in dev so new URL('./opus/opus.wasm', import.meta.url) resolves to the real WASM file.
+  optimizeDeps: { exclude: ['@iris/calls', '@iris/calls/opus'] },
   resolve: { dedupe: ['nostr-pubsub', 'nostr-tools'] },
   plugins: [
     UnoCSS(),
