@@ -802,8 +802,9 @@ export class MeetingTransport {
             this.cacheForRetransmit(trackId, frame.seq, packets, now)
             this.uploadedFrames[trackId]++
             await Promise.allSettled([...targets].map(dst => this.sendV4ToPeer(dst, trackId, frame.key, frame.seq, packets, allowed)))
-            // Periodically flush signed origin commitments (~300ms or keyframes).
-            if (this.originSigner && (frame.key || now - this.lastOriginFlushAt >= 300 || this.originSigner.pendingCount >= 16)) {
+            // Periodically flush signed origin commitments (~300ms, 16 frames, or video keyframes).
+            // Never flush per audio packet (50 fps) because every audio frame sets key=true.
+            if (this.originSigner && ((trackId !== TRACK_AUDIO && frame.key) || now - this.lastOriginFlushAt >= 300 || this.originSigner.pendingCount >= 16)) {
               this.flushOriginCommits(now)
             }
           }

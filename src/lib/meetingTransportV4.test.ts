@@ -284,4 +284,44 @@ describe('IC04 MeetingTransport: receiver-driven subscriptions, blind forwarding
       await Promise.all(transports.map(t => t.close()))
     }
   })
+
+  it('batches audio origin commitments under rate limits and tolerates dropped commits without false forgery alerts', async () => {
+    vi.useFakeTimers()
+    const net = meshNetwork()
+    const [aliceId, bobId] = await Promise.all([generateIdentity(), generateIdentity()])
+    const alicePeer = canonicalPeer(toHex(aliceId.publicKey))
+    const bobPeer = canonicalPeer(toHex(bobId.publicKey))
+    const alice = new MeetingTransport(net.endpoint(alicePeer), room, {}, { identity: aliceId })
+    const bob = new MeetingTransport(net.endpoint(bobPeer), room, {}, { identity: bobId })
+    try {
+      alice.addPeer(bobPeer)
+      bob.addPeer(alicePeer)
+      await vi.advanceTimersByTimeAsync(50)
+      net.wireLog.length = 0
+
+      // Drop the very first origin_commit packet to simulate unreliable UDP loss.
+      let droppedCommits = 0
+      net.setDropRule((_src, _dst, payload) => {
+        if (payload[0] === 0x7b && new TextDecoder().decode(payload).includes('"origin_commit"') && droppedCommits === 0) {
+          droppedCommits++
+          return true
+        }
+        return false
+      })
+
+      for (let seq = 1; seq <= 48; seq++) {
+        await alice.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq, timestamp: seq * 20_000, bytes: new Uint8Array(24).fill(seq) })
+        await vi.advanceTimersByTimeAsync(20)
+      }
+
+      const commitsSent = net.wireLog.filter(p => p.payload[0] === 0x7b && new TextDecoder().decode(p.payload).includes('"origin_commit"')).length
+      expect(commitsSent).toBeGreaterThanOrEqual(2)
+      expect(commitsSent).toBeLessThanOrEqual(6)
+      expect(droppedCommits).toBe(1)
+      expect(bob.metrics().originVerified).toBeGreaterThanOrEqual(16)
+      expect(bob.metrics().originForged).toBe(0)
+    } finally {
+      await alice.close(); await bob.close()
+    }
+  })
 })
