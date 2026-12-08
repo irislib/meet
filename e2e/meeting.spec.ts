@@ -75,7 +75,7 @@ test.describe('Meeting Creation', () => {
     await micButton.click();
 
     // Should now show mute option
-    await expect(page.getByTitle('Mute microphone')).toBeVisible();
+    await expect(page.getByTitle(/^Mute microphone/)).toBeVisible();
   });
 
   test('can toggle camera', async ({ page }) => {
@@ -105,7 +105,7 @@ test.describe('Meeting Creation', () => {
 
     // Enable mic
     await page.getByTitle('Unmute microphone').click();
-    await expect(page.getByTitle('Mute microphone')).toBeVisible();
+    await expect(page.getByTitle(/^Mute microphone/)).toBeVisible();
 
     // Leave meeting
     await page.getByTitle('Leave meeting').click();
@@ -127,7 +127,7 @@ test.describe('Meeting Creation', () => {
 
     // Enable mic
     await page.getByTitle('Unmute microphone').click();
-    await expect(page.getByTitle('Mute microphone')).toBeVisible();
+    await expect(page.getByTitle(/^Mute microphone/)).toBeVisible();
 
     // Leave meeting
     await page.getByTitle('Leave meeting').click();

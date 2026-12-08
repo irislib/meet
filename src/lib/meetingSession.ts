@@ -101,10 +101,10 @@ export async function restoreMediaPrefsForMeeting(meetingId: string) {
 }
 async function syncMedia() {
   const room = active, media = get(localMedia)
+  persistMediaPrefs()
   await room?.media.setCapture(media.stream, media.screenStream, media.audioEnabled, media.videoEnabled)
   if (room !== active) return
   room?.transport.setState({ audioEnabled: media.audioEnabled, videoEnabled: media.videoEnabled, screenSharing: media.screenSharing })
-  persistMediaPrefs()
 }
 const captureConstraints = (kind: 'audio' | 'video', deviceId?: string): MediaStreamConstraints => ({
   [kind]: { ...(kind === 'audio' ? { echoCancellation: true, noiseSuppression: true } : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }), ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
