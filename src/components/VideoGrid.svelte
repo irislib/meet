@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte'
   import VideoTile from './VideoTile.svelte'
-  import { participants, localMedia, focusedPubkey, type Participant } from '../lib/meetingSession'
+  import { participants, localMedia, focusedPubkey, shouldMirrorLocalVideo, type Participant } from '../lib/meetingSession'
   import { identity } from '../lib/identity'
 
   function handleKeydown(e: KeyboardEvent) {
@@ -36,7 +36,7 @@
     stream={$localMedia.screenSharing ? $localMedia.screenStream : $localMedia.stream}
     pubkey={localPubkey}
     muted={true}
-    mirrored={!$localMedia.screenSharing}
+    mirrored={shouldMirrorLocalVideo($localMedia)}
     audioEnabled={$localMedia.audioEnabled}
     videoEnabled={$localMedia.videoEnabled || $localMedia.screenSharing}
     isLocal={true}

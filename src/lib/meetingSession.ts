@@ -32,8 +32,16 @@ export interface LocalMedia {
   stream: MediaStream | null; screenStream: MediaStream | null
   audioEnabled: boolean; videoEnabled: boolean; screenSharing: boolean
   audioDeviceId: string | null; videoDeviceId: string | null; audioOutputDeviceId: string | null
+  videoFacingMode: string | null; mirrorVideo: boolean
 }
-const emptyMedia = (): LocalMedia => ({ stream: null, screenStream: null, audioEnabled: false, videoEnabled: false, screenSharing: false, audioDeviceId: null, videoDeviceId: null, audioOutputDeviceId: null })
+const MIRROR_VIDEO_PREF_KEY = 'iris-meet-mirror-video'
+function readMirrorVideoPref(): boolean {
+  try { return typeof localStorage?.getItem === 'function' ? localStorage.getItem(MIRROR_VIDEO_PREF_KEY) !== 'false' : true } catch { return true }
+}
+export function shouldMirrorLocalVideo(media: Pick<LocalMedia, 'screenSharing' | 'videoFacingMode' | 'mirrorVideo'>): boolean {
+  return !media.screenSharing && media.videoFacingMode !== 'environment' && media.mirrorVideo
+}
+const emptyMedia = (): LocalMedia => ({ stream: null, screenStream: null, audioEnabled: false, videoEnabled: false, screenSharing: false, audioDeviceId: null, videoDeviceId: null, audioOutputDeviceId: null, videoFacingMode: null, mirrorVideo: readMirrorVideoPref() })
 export const participants = writable<Map<string, Participant>>(new Map())
 export const localMedia = writable<LocalMedia>(emptyMedia())
 export const chatMessages = writable<ChatMessage[]>([])
@@ -107,7 +115,10 @@ async function syncMedia() {
   room?.transport.setState({ audioEnabled: media.audioEnabled, videoEnabled: media.videoEnabled, screenSharing: media.screenSharing })
 }
 const captureConstraints = (kind: 'audio' | 'video', deviceId?: string): MediaStreamConstraints => ({
-  [kind]: { ...(kind === 'audio' ? { echoCancellation: true, noiseSuppression: true } : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }), ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
+  [kind]: {
+    ...(kind === 'audio' ? { echoCancellation: true, noiseSuppression: true } : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }),
+    ...(deviceId ? { deviceId: { exact: deviceId } } : kind === 'video' ? { facingMode: { ideal: 'user' } } : {}),
+  },
 })
 const changing = new Set<string>()
 async function setDevice(kind: 'audio' | 'video', deviceId?: string): Promise<boolean> {
@@ -124,7 +135,14 @@ async function setDevice(kind: 'audio' | 'video', deviceId?: string): Promise<bo
     previous = get(localMedia)
     const tracks = previous.stream?.getTracks().filter(t => t.kind !== kind) ?? []
     const stream = new MediaStream([...tracks, track])
-    localMedia.set({ ...previous, stream, [kind === 'audio' ? 'audioEnabled' : 'videoEnabled']: true, [kind === 'audio' ? 'audioDeviceId' : 'videoDeviceId']: track.getSettings().deviceId || null })
+    const settings = track.getSettings?.() ?? {}
+    localMedia.set({
+      ...previous,
+      stream,
+      [kind === 'audio' ? 'audioEnabled' : 'videoEnabled']: true,
+      [kind === 'audio' ? 'audioDeviceId' : 'videoDeviceId']: settings.deviceId || null,
+      ...(kind === 'video' ? { videoFacingMode: settings.facingMode || null } : {}),
+    })
     await syncMedia()
     if (run !== generation) { acquired.getTracks().forEach(t => t.stop()); return false }
     previous.stream?.getTracks().filter(t => t.kind === kind).forEach(t => t.stop())
@@ -164,6 +182,15 @@ export async function getMediaDevices() {
 export async function switchCamera(id: string) { await setDevice('video', id) }
 export async function switchMicrophone(id: string) { await setDevice('audio', id) }
 export async function switchAudioOutput(id: string) { localMedia.update(m => ({ ...m, audioOutputDeviceId: id })) }
+export function setMirrorVideo(enabled: boolean) {
+  try { if (typeof localStorage?.setItem === 'function') localStorage.setItem(MIRROR_VIDEO_PREF_KEY, String(enabled)) } catch { /* Storage is optional. */ }
+  localMedia.update(m => ({ ...m, mirrorVideo: enabled }))
+}
+export function toggleMirrorVideo(): boolean {
+  const next = !get(localMedia).mirrorVideo
+  setMirrorVideo(next)
+  return next
+}
 export function canShareScreen(): boolean {
   return typeof globalThis.navigator?.mediaDevices?.getDisplayMedia === 'function'
 }

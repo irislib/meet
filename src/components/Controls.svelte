@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from 'svelte'
-  import { localMedia, toggleAudio, toggleVideo, canShareScreen, toggleScreenShare, getMediaDevices, switchCamera, switchMicrophone, switchAudioOutput, unreadCount, restoreMediaPrefsForMeeting } from '../lib/meetingSession'
+  import { localMedia, toggleAudio, toggleVideo, canShareScreen, toggleScreenShare, getMediaDevices, switchCamera, switchMicrophone, switchAudioOutput, toggleMirrorVideo, unreadCount, restoreMediaPrefsForMeeting } from '../lib/meetingSession'
 
   const dispatch = createEventDispatcher()
 
@@ -13,6 +13,9 @@
   let audioOutputDevices: MediaDeviceInfo[] = []
   let showAudioMenu = false
   let showVideoMenu = false
+  $: canMirrorVideo = !$localMedia.screenSharing && $localMedia.videoFacingMode !== 'environment'
+  $: hasVideoMenu = videoDevices.length > 0 || ($localMedia.videoEnabled && canMirrorVideo)
+  $: if (!hasVideoMenu && showVideoMenu) showVideoMenu = false
 
   onMount(() => {
     void loadDevices()
@@ -154,17 +157,17 @@
 
     <!-- Video toggle with menu -->
     <div class="relative flex">
-      {#if videoDevices.length > 1}
+      {#if hasVideoMenu}
         <button
           class="w-8 h-12 rounded-l-full flex items-center justify-center pl-2 pr-0 transition-colors border-r border-white/20 {mediaButtonClass($localMedia.videoEnabled)}"
           on:click={() => { showVideoMenu = !showVideoMenu; showAudioMenu = false }}
-          title="Select camera"
+          title="Camera settings"
         >
           <span class="i-carbon-chevron-up text-sm text-white"></span>
         </button>
       {/if}
       <button
-        class="w-12 h-12 rounded-full flex items-center justify-center transition-colors {mediaButtonClass($localMedia.videoEnabled)} {videoDevices.length > 1 ? 'rounded-l-none' : ''}"
+        class="w-12 h-12 rounded-full flex items-center justify-center transition-colors {mediaButtonClass($localMedia.videoEnabled)} {hasVideoMenu ? 'rounded-l-none' : ''}"
         on:click={handleToggleVideo}
         title={$localMedia.videoEnabled ? 'Turn off camera (Ctrl+E)' : 'Turn on camera (Ctrl+E)'}
       >
@@ -178,16 +181,37 @@
       <!-- Video device menu -->
       {#if showVideoMenu}
         <div class="absolute bottom-full mb-2 left-0 bg-surface border border-surface-lighter rounded-lg shadow-xl py-1 min-w-56 max-w-72 z-50">
-          <div class="px-3 py-1 text-xs text-gray-400 uppercase">Camera</div>
-          {#each videoDevices as device}
+          {#if videoDevices.length > 0}
+            <div class="px-3 py-1 text-xs text-gray-400 uppercase">Camera</div>
+            {#each videoDevices as device}
+              <button
+                class="w-full px-3 py-2 text-sm text-left text-white flex items-center gap-2 {device.deviceId === $localMedia.videoDeviceId ? 'bg-primary/20 hover:bg-primary/30' : 'hover:bg-surface-lighter'}"
+                on:click={() => selectVideoDevice(device.deviceId)}
+              >
+                <span class="i-carbon-video text-gray-400 flex-shrink-0"></span>
+                <span class="truncate">{device.label || `Camera ${videoDevices.indexOf(device) + 1}`}</span>
+              </button>
+            {/each}
+          {/if}
+          {#if canMirrorVideo}
+            {#if videoDevices.length > 0}
+              <div class="border-t border-surface-lighter my-1"></div>
+            {/if}
             <button
-              class="w-full px-3 py-2 text-sm text-left text-white flex items-center gap-2 {device.deviceId === $localMedia.videoDeviceId ? 'bg-primary/20 hover:bg-primary/30' : 'hover:bg-surface-lighter'}"
-              on:click={() => selectVideoDevice(device.deviceId)}
+              role="menuitemcheckbox"
+              aria-checked={$localMedia.mirrorVideo}
+              class="w-full px-3 py-2 text-sm text-left text-white flex items-center justify-between gap-2 hover:bg-surface-lighter"
+              on:click={toggleMirrorVideo}
             >
-              <span class="i-carbon-video text-gray-400 flex-shrink-0"></span>
-              <span class="truncate">{device.label || `Camera ${videoDevices.indexOf(device) + 1}`}</span>
+              <span class="flex items-center gap-2 min-w-0">
+                <span class="i-carbon-reflect-horizontal text-gray-400 flex-shrink-0"></span>
+                <span class="truncate">Mirror video</span>
+              </span>
+              {#if $localMedia.mirrorVideo}
+                <span class="i-carbon-checkmark text-primary flex-shrink-0"></span>
+              {/if}
             </button>
-          {/each}
+          {/if}
         </div>
       {/if}
     </div>

@@ -120,7 +120,7 @@
       class:hidden={!videoEnabled && !isScreenShare}
       class:object-cover={!isScreenShare}
       class:object-contain={isScreenShare}
-      class:scale-x-[-1]={mirrored}
+      class:mirrored
     ></video>
   {/if}
   {#if !stream || (!videoEnabled && !isScreenShare)}
@@ -168,3 +168,9 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .mirrored {
+    transform: scaleX(-1);
+  }
+</style>
