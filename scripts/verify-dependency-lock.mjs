@@ -6,16 +6,16 @@ const lockfile = await readFile(new URL('pnpm-lock.yaml', root), 'utf8')
 
 const releases = {
   "@fips/core": {
-    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.72/fips-core-0.0.67.tgz",
-    "integrity": "sha512-PjwLk/J/wxOjZ3woP5THeRLv5lkttE+B780NHvG5EQQ/hfj0opMUhAH29duZfYUIFkMQtZbPjpZEjyx+h9Ouxg=="
+    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.73/fips-core-0.0.68.tgz",
+    "integrity": "sha512-jJYhFLNAUEGuz6mgsgQ+NiRdw2hKRcHfsjLSTVDC8TB3y8t4tM/VNeCkurE+C51fVQ/ggGW3UxVgbmImJ9x1jw=="
   },
   "@fips/transport-webrtc": {
-    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.72/fips-transport-webrtc-0.0.71.tgz",
-    "integrity": "sha512-ufgkcdwBEX+zbvR+7PQoiwyeeqTN4GRukIWVThUipaLM3fTwU/gjWNn/2ns71xnJhsdlWIw90q22zrEwr8P9fA=="
+    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.73/fips-transport-webrtc-0.0.72.tgz",
+    "integrity": "sha512-eRMJEh0syUEu7iR5xz5nVbiE1kQPTJuwjGyEOBA6sL1C78KbiBFvhcY/17bB6YQP8adi1Uv9gXfge3sZMBkjxA=="
   },
   "@fips/transport-websocket": {
-    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.72/fips-transport-websocket-0.0.25.tgz",
-    "integrity": "sha512-NCNR03ugailWaXod6DAPxzqakRpqRWSjjYh/B7EVABfKJpncbPBFaHtfJQ1G8toVnML9ZkP4/JfpuaDOQlILhw=="
+    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.73/fips-transport-websocket-0.0.26.tgz",
+    "integrity": "sha512-qzridjIguX++kpXYJr0ZKDA59LstnaKWD74unH5bWeg4/LAn1XBxNsfomJKlJeEUh4D43RuUUTfJc56mFxVJpQ=="
   },
   "@iris/calls": {
     "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.38/iris-calls-0.1.3.tgz",
@@ -74,16 +74,16 @@ const releases = {
     "integrity": "sha512-IrnhcDe1FsrU7pTn1HR8TnyeE26cd1SRjRY7lcMhCSZgrnrw9f/Dn8C9qiHuJODYZumEy3F3fT0AZW4bDjf4zA=="
   },
   "@fips/browser": {
-    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.72/fips-browser-0.0.32.tgz",
-    "integrity": "sha512-julMUV/XkRKPgroc+Cw3D1ryDlmUZMUEwxOzNfR5D6qM6x0RmYcH0/83eMnvHGOCu9VDErhlhw2R4+e/U31nig=="
+    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.73/fips-browser-0.0.33.tgz",
+    "integrity": "sha512-AHC3yHBPdCVnTV0GxwsDsXVlDQ62TxsvEdiofWpAmIydisFLskrIIBIWrthq9sWhhoyOnQsnq+QcLa2gowKW2Q=="
   },
   "@fips/transport-ethernet": {
-    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.72/fips-transport-ethernet-0.0.49.tgz",
-    "integrity": "sha512-Y5Feirs3dyTI21jRhw8t5h286bRJPua7GPw3WDnHVptQRVlDKlT/3n98UurQ0Ml3xydxs3iRJjHyd0fSSm650w=="
+    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.73/fips-transport-ethernet-0.0.50.tgz",
+    "integrity": "sha512-XOm6gFLvvEfZwvAJgzeoWRxMA+9HlGc9x1fD7tE43LYyvsvROA+nKOmF4KSKUKN8xZbsJxHnizxaKPrOjyqdJQ=="
   },
   "@fips/transport-memory": {
-    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.72/fips-transport-memory-0.0.27.tgz",
-    "integrity": "sha512-MiXL8U35PSPLZ75d/HmkmFUFUS3Vw2cxZqHjyPO/msPNsZiNHhGR9V30R0GOzg1w7erD71C8nZNVH1kMkRbKaQ=="
+    "url": "https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.73/fips-transport-memory-0.0.28.tgz",
+    "integrity": "sha512-BB0scuFVAlH1W1mFsxvs8o2y1hjAY6gLSS2waE05pwkJzYeqvJm+XzY/lLC6D8yAtzfmMkuoo11sempd8CdI5A=="
   },
   "@fips/tcp": {
     "url": "https://github.com/mmalmi/fips-tcp/releases/download/fips-tcp-ts-v0.2.9/fips-tcp-0.2.9.tgz",
