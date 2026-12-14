@@ -53,6 +53,7 @@ if (typeof window !== 'undefined') participants.subscribe(p => { (window as any)
 const MEDIA_PREFS_KEY = 'iris-meet-media-prefs'
 const MAX_CHAT_MESSAGES = 500
 const CHAT_TIMESTAMP_SKEW_MS = 5 * 60 * 1000
+export const MAX_DIRECT_WEBRTC_CONNECTIONS = 12
 const seeds = import.meta.env.VITE_FIPS_SEEDS?.split(',').filter(Boolean) ?? ['wss://fips2.iris.to/fips', 'wss://fips1.iris.to/fips']
 let generation = 0
 let active: {
@@ -262,6 +263,7 @@ export async function joinRoom(secret: string) {
       }
     },
     relays: [], advertiseOnNostr: false, acceptConnections: true, autoConnect: false,
+    maxConnections: MAX_DIRECT_WEBRTC_CONNECTIONS,
     allowIncomingPeer: (peer): boolean => run === generation && transport.hasPeer(peer),
     ordered: false, maxRetransmits: 0,
     ...(import.meta.env.VITE_FIPS_STUN_SERVERS !== undefined ? { stunServers: import.meta.env.VITE_FIPS_STUN_SERVERS.split(',').filter(Boolean) } : {}),

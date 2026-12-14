@@ -1,6 +1,7 @@
 import { get } from 'svelte/store'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
+  MAX_DIRECT_WEBRTC_CONNECTIONS,
   localMedia,
   meetingError,
   setMirrorVideo,
@@ -12,6 +13,9 @@ import {
   toggleMirrorVideo,
   toggleVideo,
 } from './meetingSession'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 afterEach(() => {
   stopLocalStream()
@@ -103,4 +107,10 @@ it('tracks camera facingMode and unmirrors rear cameras automatically', async ()
   expect(get(localMedia).videoFacingMode).toBe('environment')
   expect(shouldMirrorLocalVideo(get(localMedia))).toBe(false)
   expect(frontTrack.stop).toHaveBeenCalledOnce()
+})
+
+it('bounds direct WebRtcTransport connections explicitly to 12 for scalable group calls', () => {
+  expect(MAX_DIRECT_WEBRTC_CONNECTIONS).toBe(12)
+  const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'meetingSession.ts'), 'utf8')
+  expect(source).toMatch(/new WebRtcTransport\(\{[\s\S]*?maxConnections:\s*MAX_DIRECT_WEBRTC_CONNECTIONS/)
 })
