@@ -1,6 +1,7 @@
 import { CallOpus, isDtxPacket } from '@iris/calls/opus'
 import { callAudioWorklet } from '@iris/calls/audioWorklet'
 import { LAYER_PROFILES, layerVideoGeometry, type SimulcastLayerName } from '@iris/calls/quality'
+import { computeAudioRms } from '@iris/calls/subscriptions'
 import {
   TRACK_AUDIO,
   TRACK_SCREEN,
@@ -25,6 +26,7 @@ interface Receiver {
   audioStart: number
   lastAudio?: number
   audioLost: number
+  lastEnergyReportAt: number
   video: Array<{ frame: TransportMediaFrame; at: number }>
   lastVideo?: number
   activeVideoTrack?: TrackId
@@ -127,6 +129,7 @@ export class MeetingMedia {
     private remoteStream: (peer: string, stream: MediaStream) => void,
     private requestKey: (peer: string, trackId?: TrackId) => void,
     private error: (message: string) => void,
+    private onPeerAudioEnergy?: (peer: string, rms: number) => void,
   ) {
     this.context = context
     for (const el of [this.cameraVideo, this.screenVideo]) {
@@ -145,6 +148,7 @@ export class MeetingMedia {
     remoteStream: (peer: string, stream: MediaStream) => void,
     requestKey: (peer: string, trackId?: TrackId) => void,
     error: (message: string) => void,
+    onPeerAudioEnergy?: (peer: string, rms: number) => void,
   ) {
     if (!globalThis.AudioContext || !globalThis.AudioWorkletNode) throw new Error('Audio unavailable. Use a secure, up-to-date browser.')
     const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
@@ -152,7 +156,7 @@ export class MeetingMedia {
     try {
       await context.audioWorklet.addModule(url)
       void context.resume().catch(() => {})
-      return new MeetingMedia(context, send, remoteStream, requestKey, error)
+      return new MeetingMedia(context, send, remoteStream, requestKey, error, onPeerAudioEnergy)
     } catch (error) { await context.close(); throw error }
     finally { URL.revokeObjectURL(url) }
   }
@@ -173,7 +177,7 @@ export class MeetingMedia {
     node.connect(destination)
     const receiver: Receiver = {
       stream: destination.stream, opus, node, destination, canvas: document.createElement('canvas'),
-      audio: new Map(), audioAt: 0, audioStart: 0, audioLost: 0, video: [], lastScreenAt: -Infinity, needKey: true, requestedKey: -Infinity,
+      audio: new Map(), audioAt: 0, audioStart: 0, audioLost: 0, lastEnergyReportAt: -Infinity, video: [], lastScreenAt: -Infinity, needKey: true, requestedKey: -Infinity,
       stats: { peer, audio: 0, video: 0, energy: 0, width: 0, height: 0 },
     }
     node.port.onmessage = event => {
@@ -586,11 +590,17 @@ export class MeetingMedia {
     const pcm = r.opus.decode(frame?.bytes ?? next?.bytes, !frame && !!next)
     r.audio.delete(r.nextAudio); r.nextAudio = (r.nextAudio + 1) >>> 0
     if (pcm) {
-      if (import.meta.env.DEV && frame) {
-        r.stats.audio++
-        let sum = 0
-        for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i]
-        r.stats.energy += sum / 48000
+      if (frame) {
+        if (this.onPeerAudioEnergy && now - r.lastEnergyReportAt >= 200) {
+          r.lastEnergyReportAt = now
+          this.onPeerAudioEnergy(r.stats.peer, computeAudioRms(pcm))
+        }
+        if (import.meta.env.DEV) {
+          r.stats.audio++
+          let sum = 0
+          for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i]
+          r.stats.energy += sum / 48000
+        }
       }
       r.node.port.postMessage({ pcm }, [pcm.buffer])
     }

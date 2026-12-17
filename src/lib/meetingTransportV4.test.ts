@@ -2,12 +2,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { generateIdentity, toHex } from '@fips/core'
 import { MeetingTransport, canonicalPeer, type MeetingEndpoint, type TransportMediaFrame } from './meetingTransport'
 import {
+  FLAG_ENCRYPTED,
   TRACK_AUDIO,
   TRACK_VIDEO_HIGH,
   TRACK_VIDEO_LOW,
+  computeRoomTag,
+  encodeCallV4,
+  isCallV4Bundle,
   isCallV4Packet,
+  senderTagFromPeer,
   type TrackId,
 } from '@iris/calls/protocolV4'
+import { isOriginCommitPacket, sealCallV4Frame } from '@iris/calls/crypto'
 
 const room = 'ef'.repeat(16)
 
@@ -299,10 +305,12 @@ describe('IC04 MeetingTransport: receiver-driven subscriptions, blind forwarding
       await vi.advanceTimersByTimeAsync(50)
       net.wireLog.length = 0
 
-      // Drop the very first origin_commit packet to simulate unreliable UDP loss.
+      // Drop the very first origin commit packet (IC4C binary or legacy JSON) to simulate unreliable UDP loss.
+      const isOriginCommitWire = (payload: Uint8Array) =>
+        isOriginCommitPacket(payload) || (payload[0] === 0x7b && new TextDecoder().decode(payload).includes('"origin_commit"'))
       let droppedCommits = 0
       net.setDropRule((_src, _dst, payload) => {
-        if (payload[0] === 0x7b && new TextDecoder().decode(payload).includes('"origin_commit"') && droppedCommits === 0) {
+        if (isOriginCommitWire(payload) && droppedCommits === 0) {
           droppedCommits++
           return true
         }
@@ -314,14 +322,370 @@ describe('IC04 MeetingTransport: receiver-driven subscriptions, blind forwarding
         await vi.advanceTimersByTimeAsync(20)
       }
 
-      const commitsSent = net.wireLog.filter(p => p.payload[0] === 0x7b && new TextDecoder().decode(p.payload).includes('"origin_commit"')).length
-      expect(commitsSent).toBeGreaterThanOrEqual(2)
-      expect(commitsSent).toBeLessThanOrEqual(6)
+      const commitPackets = net.wireLog.filter(p => isOriginCommitWire(p.payload))
+      expect(commitPackets.length).toBeGreaterThanOrEqual(2)
+      expect(commitPackets.length).toBeLessThanOrEqual(6)
+      // Compact binary IC4C packets should be >3x smaller than JSON (~449B for 16 entries).
+      expect(commitPackets.every(p => isOriginCommitPacket(p.payload) && p.payload.byteLength < 550)).toBe(true)
       expect(droppedCommits).toBe(1)
       expect(bob.metrics().originVerified).toBeGreaterThanOrEqual(16)
       expect(bob.metrics().originForged).toBe(0)
     } finally {
       await alice.close(); await bob.close()
+    }
+  })
+
+  it('fails over immediately on direct WebRTC disconnect without stale remoteCap.direct stickiness', async () => {
+    vi.useFakeTimers()
+    const net = meshNetwork()
+    const ids = await Promise.all([0, 1, 2, 3, 4, 5].map(() => generateIdentity()))
+    const peers = ids.map(id => canonicalPeer(toHex(id.publicKey)))
+    const [alicePeer, h1Peer, h2Peer, bobPeer, carolPeer, davePeer] = peers
+    const received = peers.map(() => [] as TransportMediaFrame[])
+    const directMaps = peers.map((_, i) => new Set(peers.filter((__, j) => j !== i)))
+
+    const transports = peers.map((peer, idx) => new MeetingTransport(net.endpoint(peer), room, {
+      media: (_p, f) => received[idx].push(f),
+    }, {
+      identity: ids[idx],
+      mobile: idx !== 1 && idx !== 2,
+      uplinkKbps: idx === 1 || idx === 2 ? 50_000 : 4_000,
+      maxFanout: idx === 1 || idx === 2 ? 16 : 0,
+      getDirectPeers: () => new Set(directMaps[idx]),
+    }))
+    const [alice, , , bob, carol, dave] = transports
+
+    try {
+      for (let i = 0; i < peers.length; i++) {
+        for (let j = 0; j < peers.length; j++) if (i !== j) transports[i].addPeer(peers[j])
+      }
+      alice.setState({ audioEnabled: true, videoEnabled: false, screenSharing: false })
+      await vi.advanceTimersByTimeAsync(100)
+
+      const primary = alice.metrics().activeHelpers[alicePeer]!
+      expect([h1Peer, h2Peer]).toContain(primary)
+      const standby = primary === h1Peer ? h2Peer : h1Peer
+
+      await alice.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 1, timestamp: 20_000, bytes: new Uint8Array(40).fill(11) })
+      await vi.advanceTimersByTimeAsync(40)
+      expect(received[3]).toHaveLength(1)
+
+      // Drop primary helper's direct WebRTC links and drop packets to/from primary (no leave message).
+      net.setDropRule((src, dst) => src === primary || dst === primary)
+      for (let i = 0; i < peers.length; i++) {
+        if (peers[i] === primary) continue
+        directMaps[i].delete(primary)
+        transports[i].onDirectDisconnected(primary)
+        transports[i].refreshTopology()
+      }
+      await vi.advanceTimersByTimeAsync(50)
+
+      // Immediate failover (<100ms, NOT 15s!) to standby helper with zero stale remoteCap.direct stickiness!
+      expect(bob.metrics().activeHelpers[alicePeer]).toBe(standby)
+      expect(carol.metrics().activeHelpers[alicePeer]).toBe(standby)
+      expect(dave.metrics().activeHelpers[alicePeer]).toBe(standby)
+
+      const beforeBob = received[3].length
+      const beforeCarol = received[4].length
+      const beforeDave = received[5].length
+      await alice.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 2, timestamp: 40_000, bytes: new Uint8Array(40).fill(22) })
+      await vi.advanceTimersByTimeAsync(40)
+
+      expect(received[3].length).toBe(beforeBob + 1)
+      expect(received[4].length).toBe(beforeCarol + 1)
+      expect(received[5].length).toBe(beforeDave + 1)
+      expect(received[3].at(-1)!.bytes[0]).toBe(22)
+    } finally {
+      await Promise.all(transports.map(t => t.close()))
+    }
+  })
+
+  it('recovers in ~4.5s from silent blackhole of 1 helper, n helpers simultaneously, and all helpers', async () => {
+    vi.useFakeTimers()
+    const net = meshNetwork()
+    const ids = await Promise.all(Array.from({ length: 8 }, () => generateIdentity()))
+    const peers = ids.map(id => canonicalPeer(toHex(id.publicKey)))
+    const [alicePeer, h1, h2, h3, h4] = peers
+    const helperPeers = [h1, h2, h3, h4]
+    const received = peers.map(() => [] as TransportMediaFrame[])
+
+    const transports = peers.map((peer, idx) => new MeetingTransport(net.endpoint(peer), room, {
+      media: (_p, f) => received[idx].push(f),
+    }, {
+      identity: ids[idx],
+      mobile: idx === 0 || idx >= 5,
+      uplinkKbps: idx >= 1 && idx <= 4 ? 50_000 : 4_000,
+      maxFanout: idx >= 1 && idx <= 4 ? 16 : 0,
+      helperStaleMs: 4500,
+    }))
+    const [alice] = transports
+    const leafIdx = 5
+
+    try {
+      for (let i = 0; i < peers.length; i++) {
+        for (let j = 0; j < peers.length; j++) if (i !== j) transports[i].addPeer(peers[j])
+      }
+      alice.setState({ audioEnabled: true, videoEnabled: false, screenSharing: false })
+      await vi.advanceTimersByTimeAsync(100)
+
+      const dead = new Set<string>()
+      net.setDropRule((src, dst) => dead.has(src) || dead.has(dst))
+
+      // 1. Drop 1 helper silently (no leave, no WebRTC disconnect event).
+      const firstPrimary = transports[leafIdx].metrics().activeHelpers[alicePeer]!
+      expect(helperPeers).toContain(firstPrimary)
+      dead.add(firstPrimary)
+      await vi.advanceTimersByTimeAsync(5500)
+
+      const secondPrimary = transports[leafIdx].metrics().activeHelpers[alicePeer]!
+      expect(secondPrimary).toBeTruthy()
+      expect(secondPrimary).not.toBe(firstPrimary)
+      expect(helperPeers).toContain(secondPrimary)
+
+      const count1 = received[leafIdx].length
+      await alice.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 10, timestamp: 200_000, bytes: new Uint8Array(32).fill(33) })
+      await vi.advanceTimersByTimeAsync(40)
+      expect(received[leafIdx].length).toBe(count1 + 1)
+
+      // 2. Simultaneously blackhole n=2 more helpers (current primary + one standby) -> ONE ~5s failover window!
+      const remaining = helperPeers.filter(h => !dead.has(h))
+      dead.add(secondPrimary)
+      const extraDead = remaining.find(h => h !== secondPrimary)!
+      dead.add(extraDead)
+      const lastSurvivor = helperPeers.find(h => !dead.has(h))!
+      await vi.advanceTimersByTimeAsync(5500)
+
+      expect(transports[leafIdx].metrics().activeHelpers[alicePeer]).toBe(lastSurvivor)
+      const count2 = received[leafIdx].length
+      await alice.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 11, timestamp: 220_000, bytes: new Uint8Array(32).fill(44) })
+      await vi.advanceTimersByTimeAsync(40)
+      expect(received[leafIdx].length).toBe(count2 + 1)
+
+      // 3. Drop the last helper (0 helpers remain in 8-peer room <= 12) -> falls back to direct mesh cleanly!
+      dead.add(lastSurvivor)
+      await vi.advanceTimersByTimeAsync(5500)
+      expect(transports[leafIdx].metrics().mode).toBe('mesh')
+      const count3 = received[leafIdx].length
+      await alice.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 12, timestamp: 240_000, bytes: new Uint8Array(32).fill(55) })
+      await vi.advanceTimersByTimeAsync(40)
+      expect(received[leafIdx].length).toBe(count3 + 1)
+    } finally {
+      await Promise.all(transports.map(t => t.close()))
+    }
+  })
+
+  it('enters degraded 0-helper mode in >12-peer rooms and caps direct audio instead of exploding to full mesh', async () => {
+    vi.useFakeTimers()
+    const net = meshNetwork()
+    const N = 13
+    const ids = await Promise.all(Array.from({ length: N }, () => generateIdentity()))
+    const peers = ids.map(id => canonicalPeer(toHex(id.publicKey)))
+    const helperPeer = peers[0]
+
+    const transports = peers.map((peer, idx) => new MeetingTransport(net.endpoint(peer), room, {}, {
+      identity: ids[idx],
+      mobile: idx !== 0,
+      uplinkKbps: idx === 0 ? 50_000 : 4_000,
+      maxFanout: idx === 0 ? 16 : 0,
+      helperStaleMs: 4500,
+    }))
+
+    try {
+      for (let i = 0; i < N; i++) {
+        for (let j = 0; j < N; j++) if (i !== j) transports[i].addPeer(peers[j])
+      }
+      for (let i = 1; i < N; i++) {
+        transports[i].setState({ audioEnabled: true, videoEnabled: false, screenSharing: false })
+      }
+      await vi.advanceTimersByTimeAsync(150)
+
+      expect(transports[1].metrics().healthMode).toBe('assisted')
+
+      // Blackhole the sole helper silently -> all 12 mobile peers enter degraded mode with audio cap = 2.
+      net.setDropRule((src, dst) => src === helperPeer || dst === helperPeer)
+      await vi.advanceTimersByTimeAsync(5500)
+
+      expect(transports[1].metrics().healthMode).toBe('degraded')
+      expect(transports[1].metrics().recommendedAudioCap).toBe(2)
+
+      // Every non-deafened listener in degraded mode subscribes to at most 2 direct speakers (NOT 11× full mesh!).
+      const speakersReachingPeer1 = new Set<string>()
+      for (let s = 2; s < N; s++) {
+        net.wireLog.length = 0
+        await transports[s].sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 1, timestamp: 20_000, bytes: new Uint8Array(40).fill(7) })
+        if (net.wireLog.some(w => w.src === peers[s] && w.dst === peers[1] && isCallV4Packet(w.payload))) {
+          speakersReachingPeer1.add(peers[s])
+        }
+      }
+      expect(speakersReachingPeer1.size).toBeGreaterThanOrEqual(1)
+      expect(speakersReachingPeer1.size).toBeLessThanOrEqual(2)
+
+      // Verify deafening immediately stops all incoming audio subscriptions.
+      transports[1].setAudioListenEnabled(false)
+      await vi.advanceTimersByTimeAsync(50)
+      let peer1ReceivedAfterDeafen = 0
+      for (let s = 2; s < N; s++) {
+        net.wireLog.length = 0
+        await transports[s].sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 2, timestamp: 40_000, bytes: new Uint8Array(40).fill(8) })
+        if (net.wireLog.some(w => w.src === peers[s] && w.dst === peers[1] && isCallV4Packet(w.payload))) {
+          peer1ReceivedAfterDeafen++
+        }
+      }
+      expect(peer1ReceivedAfterDeafen).toBe(0)
+    } finally {
+      await Promise.all(transports.map(t => t.close()))
+    }
+  }, 15_000)
+
+  it('bundles concurrent encrypted audio frames across speakers into one IC4B datagram per tick (and raw IC04 when k=1)', async () => {
+    vi.useFakeTimers()
+    const net = meshNetwork()
+    const ids = await Promise.all([0, 1, 2, 3, 4, 5].map(() => generateIdentity()))
+    const peers = ids.map(id => canonicalPeer(toHex(id.publicKey)))
+    const [s1Peer, s2Peer, s3Peer, helperPeer, l1Peer, l2Peer] = peers
+    const received = peers.map(() => [] as Array<{ from: string; frame: TransportMediaFrame }>)
+
+    const transports = peers.map((peer, idx) => new MeetingTransport(net.endpoint(peer), room, {
+      media: (from, frame) => received[idx].push({ from, frame }),
+    }, {
+      identity: ids[idx],
+      mobile: idx !== 3,
+      uplinkKbps: idx === 3 ? 50_000 : 4_000,
+      maxFanout: idx === 3 ? 16 : 0,
+      audioBundleWindowMs: 20,
+    }))
+    const [s1, s2, s3, helper] = transports
+
+    try {
+      for (let i = 0; i < peers.length; i++) {
+        for (let j = 0; j < peers.length; j++) if (i !== j) transports[i].addPeer(peers[j])
+      }
+      for (const spk of [s1, s2, s3]) spk.setState({ audioEnabled: true, videoEnabled: false, screenSharing: false })
+      await vi.advanceTimersByTimeAsync(100)
+
+      expect(s1.metrics().activeHelpers[s1Peer]).toBe(helperPeer)
+      expect(s2.metrics().activeHelpers[s2Peer]).toBe(helperPeer)
+      expect(s3.metrics().activeHelpers[s3Peer]).toBe(helperPeer)
+
+      // 1. All 3 speakers transmit in the same 20ms tick -> helper packs 1 IC4B bundle per listener!
+      net.wireLog.length = 0
+      await s1.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 1, timestamp: 20_000, bytes: new Uint8Array(48).fill(0xa1) })
+      await s2.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 1, timestamp: 20_000, bytes: new Uint8Array(48).fill(0xb2) })
+      await s3.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 1, timestamp: 20_000, bytes: new Uint8Array(48).fill(0xc3) })
+      await vi.advanceTimersByTimeAsync(25)
+
+      const bundlesToL1 = net.wireLog.filter(w => w.src === helperPeer && w.dst === l1Peer && isCallV4Bundle(w.payload))
+      const bundlesToL2 = net.wireLog.filter(w => w.src === helperPeer && w.dst === l2Peer && isCallV4Bundle(w.payload))
+      expect(bundlesToL1).toHaveLength(1)
+      expect(bundlesToL2).toHaveLength(1)
+      expect(helper.metrics().forwarderStats!.audioBundlesSent).toBeGreaterThanOrEqual(2)
+      expect(helper.metrics().forwarderStats!.audioFramesBundled).toBeGreaterThanOrEqual(6)
+
+      // Both listeners unpacked and decrypted all 3 speakers cleanly!
+      for (const lIdx of [4, 5]) {
+        const senders = new Set(received[lIdx].map(r => r.from))
+        expect(senders).toEqual(new Set([s1Peer, s2Peer, s3Peer]))
+        expect(received[lIdx].find(r => r.from === s1Peer)!.frame.bytes[0]).toBe(0xa1)
+        expect(received[lIdx].find(r => r.from === s2Peer)!.frame.bytes[0]).toBe(0xb2)
+        expect(received[lIdx].find(r => r.from === s3Peer)!.frame.bytes[0]).toBe(0xc3)
+      }
+
+      // 2. Single speaker only (k=1) -> helper sends raw IC04 with zero IC4B overhead!
+      net.wireLog.length = 0
+      await s1.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 2, timestamp: 40_000, bytes: new Uint8Array(48).fill(0xd4) })
+      await vi.advanceTimersByTimeAsync(25)
+
+      const rawToL1 = net.wireLog.filter(w => w.src === helperPeer && w.dst === l1Peer && isCallV4Packet(w.payload))
+      const bundleToL1 = net.wireLog.filter(w => w.src === helperPeer && w.dst === l1Peer && isCallV4Bundle(w.payload))
+      expect(rawToL1).toHaveLength(1)
+      expect(bundleToL1).toHaveLength(0)
+    } finally {
+      await Promise.all(transports.map(t => t.close()))
+    }
+  })
+
+  it('relays compact binary IC4C origin commits via off-path standby (O(1) upload) and catches primary helper forgery', async () => {
+    vi.useFakeTimers()
+    const net = meshNetwork()
+    const ids = await Promise.all([0, 1, 2, 3, 4, 5].map(() => generateIdentity()))
+    const peers = ids.map(id => canonicalPeer(toHex(id.publicKey)))
+    const [alicePeer, h1Peer, h2Peer, bobPeer] = peers
+    const forgeries: Array<{ sender: string; via: string }> = []
+
+    const transports = peers.map((peer, idx) => new MeetingTransport(net.endpoint(peer), room, {
+      originForgery: idx === 3 ? (sender, via) => forgeries.push({ sender, via }) : undefined,
+    }, {
+      identity: ids[idx],
+      mobile: idx !== 1 && idx !== 2,
+      uplinkKbps: idx === 1 || idx === 2 ? 50_000 : 4_000,
+      maxFanout: idx === 1 || idx === 2 ? 16 : 0,
+    }))
+    const [alice, , , bob, carol, dave] = transports
+
+    try {
+      for (let i = 0; i < peers.length; i++) {
+        for (let j = 0; j < peers.length; j++) if (i !== j) transports[i].addPeer(peers[j])
+      }
+      alice.setState({ audioEnabled: true, videoEnabled: false, screenSharing: false })
+      await vi.advanceTimersByTimeAsync(100)
+
+      const primary = bob.metrics().activeHelpers[alicePeer]!
+      const standby = primary === h1Peer ? h2Peer : h1Peer
+      expect([h1Peer, h2Peer]).toContain(primary)
+
+      // Send 16 real-paced (20ms) audio frames -> flushes 1 IC4C batch at the 300ms window.
+      net.wireLog.length = 0
+      for (let seq = 1; seq <= 16; seq++) {
+        await alice.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq, timestamp: seq * 20_000, bytes: new Uint8Array(32).fill(seq) })
+        await vi.advanceTimersByTimeAsync(20)
+      }
+      await vi.advanceTimersByTimeAsync(20)
+
+      // Alice uploaded IC4C ONCE to the off-path standby helper (O(1) upload, NOT 5x!).
+      const aliceCommits = net.wireLog.filter(w => w.src === alicePeer && isOriginCommitPacket(w.payload))
+      expect(aliceCommits).toHaveLength(1)
+      expect(aliceCommits[0].dst).toBe(standby)
+
+      // Standby relayed IC4C to all other peers -> Bob/Carol/Dave verified frames with zero forgeries!
+      expect(bob.metrics().originVerified).toBeGreaterThanOrEqual(10)
+      expect(carol.metrics().originVerified).toBeGreaterThanOrEqual(10)
+      expect(dave.metrics().originVerified).toBeGreaterThanOrEqual(10)
+      expect(bob.metrics().originForged).toBe(0)
+
+      // Simulate primary helper forging seq 20 using Alice's sender key (same epoch, wrong ciphertext!).
+      // Grab Alice's local media key via the helper's own KeyRing (a helper is a room participant!).
+      const primaryIdx = peers.indexOf(primary)
+      const primaryMediaKey = (transports[primaryIdx] as any).keyRing.remoteMediaKey(senderTagFromPeer(alicePeer), alice.metrics().epoch) as Uint8Array
+      const roomTag = computeRoomTag(room)
+      const forgeHeader = {
+        roomTag,
+        senderTag: senderTagFromPeer(alicePeer),
+        trackId: TRACK_AUDIO as TrackId,
+        flags: FLAG_ENCRYPTED,
+        keyEpoch: alice.metrics().epoch,
+        seq: 20,
+        timestampUs: 400_000,
+      }
+      const forgedPkt = encodeCallV4({
+        ...forgeHeader,
+        payload: sealCallV4Frame(primaryMediaKey, forgeHeader, new Uint8Array(32).fill(0xee)),
+      })[0]
+
+      // Primary injects the forged seq 20 to Bob ahead of Alice's real seq 20!
+      await net.endpoint(primary).sendDatagram({ dst: bobPeer, srcPort: 39512, dstPort: 39512, payload: forgedPkt })
+
+      // Alice sends real seq 17..32 -> off-path standby delivers authentic IC4C to Bob -> Bob catches primary!
+      for (let seq = 17; seq <= 32; seq++) {
+        await alice.sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq, timestamp: seq * 20_000, bytes: new Uint8Array(32).fill(seq) })
+      }
+      await vi.advanceTimersByTimeAsync(40)
+
+      expect(bob.metrics().originForged).toBeGreaterThanOrEqual(1)
+      expect(forgeries).toContainEqual({ sender: alicePeer, via: primary })
+      // Bob automatically marked forging primary helper unhealthy and failed over to standby!
+      expect(bob.metrics().activeHelpers[alicePeer]).toBe(standby)
+    } finally {
+      await Promise.all(transports.map(t => t.close()))
     }
   })
 })

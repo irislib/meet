@@ -297,7 +297,10 @@ export async function joinRoom(secret: string) {
       }
     } else {
       paths.delete(event.remoteAddr.addr)
-      if (paths.size === 0) established.delete(id)
+      if (paths.size === 0) {
+        const hadDirect = established.delete(id)
+        if (hadDirect && run === generation) active?.transport.onDirectDisconnected(id)
+      }
     }
     if (run === generation) active?.transport.refreshTopology()
   })
@@ -318,6 +321,10 @@ export async function joinRoom(secret: string) {
       || !transport.hasPeer(peer)
       || established.has(peer)
     ) {
+      return
+    }
+    const preferred = transport.preferredDirectPeers()
+    if (preferred && established.size >= 8 && !preferred.has(peer)) {
       return
     }
     remote.dialing = true
@@ -403,7 +410,8 @@ export async function joinRoom(secret: string) {
   try {
     media = await MeetingMedia.open((frame, allowed) => transport.sendMedia(frame, allowed),
       (peer, stream) => { if (run === generation) updateParticipant(peer, { stream }) },
-      (peer, trackId) => transport.requestKeyframe(peer, trackId), report)
+      (peer, trackId) => transport.requestKeyframe(peer, trackId), report,
+      (peer, rms) => transport.reportPeerAudioEnergy(peer, rms))
     if (run !== generation) { media.close(); await transport.close(); await stopNode(); return }
     const onPageHide = (event: PageTransitionEvent) => {
       // A cached page keeps this session and its signed presence binding.
