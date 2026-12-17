@@ -117,7 +117,7 @@ async function syncMedia() {
 }
 const captureConstraints = (kind: 'audio' | 'video', deviceId?: string): MediaStreamConstraints => ({
   [kind]: {
-    ...(kind === 'audio' ? { echoCancellation: true, noiseSuppression: true } : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }),
+    ...(kind === 'audio' ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true } : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }),
     ...(deviceId ? { deviceId: { exact: deviceId } } : kind === 'video' ? { facingMode: { ideal: 'user' } } : {}),
   },
 })

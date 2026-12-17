@@ -1,3 +1,4 @@
+import { VoiceCompressor } from '@iris/calls/audio'
 import { CallOpus, isDtxPacket } from '@iris/calls/opus'
 import { callAudioWorklet } from '@iris/calls/audioWorklet'
 import { LAYER_PROFILES, layerVideoGeometry, type SimulcastLayerName } from '@iris/calls/quality'
@@ -100,6 +101,7 @@ export class MeetingMedia {
   private source?: MediaStreamAudioSourceNode
   private captureAudio?: AudioWorkletNode
   private encoderOpus?: CallOpus
+  private voiceCompressor = new VoiceCompressor({ sampleRate: 48000 })
   private audioTrack?: MediaStreamTrack
   private cameraTrack?: MediaStreamTrack
   private screenTrack?: MediaStreamTrack
@@ -210,6 +212,7 @@ export class MeetingMedia {
       this.source?.disconnect(); stopWorklet(this.captureAudio)
       this.source = undefined; this.captureAudio = undefined; this.audioTrack = audioTrack
       if (audioTrack) {
+        this.voiceCompressor.reset()
         const node = new AudioWorkletNode(this.context, 'iris-call-audio', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] })
         const source = this.context.createMediaStreamSource(new MediaStream([audioTrack]))
         source.connect(node)
@@ -222,6 +225,7 @@ export class MeetingMedia {
           const age = Math.max(0, this.context.currentTime - event.data.capturedAt)
           if (age > .1) return
           const seq = this.audioSeq++ >>> 0
+          this.voiceCompressor.processInPlace(event.data.pcm)
           const bytes = this.encoderOpus!.encode(event.data.pcm)
           // Suppress 1-2 byte Opus DTX silence stubs on the wire (RFC 6716 / libopus).
           if (isDtxPacket(bytes)) {

@@ -18,8 +18,8 @@ const releases = {
     "integrity": "sha512-qzridjIguX++kpXYJr0ZKDA59LstnaKWD74unH5bWeg4/LAn1XBxNsfomJKlJeEUh4D43RuUUTfJc56mFxVJpQ=="
   },
   "@iris/calls": {
-    "url": "https://github.com/mmalmi/iris-calls/releases/download/v0.1.2/iris-calls-0.1.7.tgz",
-    "integrity": "sha512-kdmQl48PT96fYJx2bNnOw7c77nkvpeY3g5aYkzB8Tlv7M8CNJnvLNHoKqbQwRLFCUiJc+DXbv+Ik1cpr9wl9yQ=="
+    "url": "https://github.com/mmalmi/iris-calls/releases/download/v0.1.3/iris-calls-0.1.8.tgz",
+    "integrity": "sha512-UjdwSvLgEpTHY02fher7dd4G7Hv1KR7l2BajcYzhD9baD2krcJt2Y8BuCxE+b0upaLBtdx6iOjI7QRg+tMvz4w=="
   },
   "@iris/release-tools": {
     "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-release-tools-0.2.1.tgz",
