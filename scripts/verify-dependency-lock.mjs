@@ -26,8 +26,8 @@ const releases = {
     "integrity": "sha512-Zjiioz4noJzdfMrv6KCZ/htXIxugX+NPYT1Hl3BxdvGtudaJ2HWt7zrJz604NhaYdaoAoRkdh638jCgN6nxWnw=="
   },
   "@iris/svelte-ui": {
-    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-svelte-ui-0.1.9.tgz",
-    "integrity": "sha512-ZU0l/W71JMhtSN51w1Yx58MPxGQoQi2Jwj+nr++cgUvHmCG8jq8aiKX34evsZO1tKSyPZ9bmgqb3t2e/IR1kGA=="
+    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.56/iris-svelte-ui-0.3.6.tgz",
+    "integrity": "sha512-1efbmTYJAXd/wi5XcOqoxfYE9/lIGa/hcnamrd59HYRlIGiheit2rEJPf7t5SAoZKK/jOE5WrLO0qN/6009m9g=="
   },
   "@iris/identity": {
     "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.48/iris-identity-0.6.4.tgz",

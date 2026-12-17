@@ -46,11 +46,17 @@ import {
   generateNewIdentity,
   getLocalProfileNsec,
   identity,
+  listSavedLocalAccounts,
   loginWithNip07,
   loginWithPrivkey,
   loginWithRemoteSigner,
+  loginWithSecretKey,
+  loginWithSharedAccount,
   logout,
+  removeLocalAccount,
+  removeSharedAccount,
   saveIdentity,
+  switchToLocalAccount,
 } from './identity'
 import {
   destroySharedLoginClient,
@@ -200,6 +206,18 @@ function createFakeSharedClient(
       activePubkey = pubkey.toLowerCase()
       updatedAt = Math.max(updatedAt + 1, Date.now())
       return buildSession()
+    }),
+    removeAccount: vi.fn(async (pubkey: string) => {
+      const normalized = pubkey.toLowerCase()
+      const idx = records.findIndex(r => r.account.pubkey === normalized)
+      if (idx < 0) return { removed: false, session: buildSession() }
+      records.splice(idx, 1)
+      if (activePubkey === normalized) {
+        activePubkey = records.at(-1)?.account.pubkey ?? null
+        status = activePubkey ? 'active' : 'signed_out'
+      }
+      updatedAt = Math.max(updatedAt + 1, Date.now())
+      return { removed: true, session: buildSession() }
     }),
     signOut: vi.fn(async () => {
       status = 'signed_out'
@@ -442,5 +460,99 @@ describe('iris-meet shared login', () => {
     expect(get(identity)?.isSharedLogin).toBe(false)
     expect(get(identity)?.isNip07).toBe(true)
     expect(storage.getItem('iris-meet-identity')).toBe('nip07')
+  })
+
+  it('autoLogin keeps cached shared:<pubkey> session when bridge is unavailable on reload', async () => {
+    const storage = createMemoryStorage()
+    stubMeetOrigin(storage)
+
+    const aliceSk = generateSecretKey()
+    const alicePk = getPublicKey(aliceSk)
+    const fakeClient = createFakeSharedClient([{ sk: aliceSk, name: 'Alice' }])
+    mockedClientRef.current = fakeClient
+
+    expect(await autoLogin()).toBe(true)
+    expect(get(identity)?.pubkey).toBe(alicePk)
+    expect(storage.getItem('iris-meet-identity')).toBe(`shared:${alicePk}`)
+
+    // Reload when bridge is temporarily unavailable: cached shared session must stay active.
+    identity.set(null)
+    destroySharedLoginClient()
+    mockedClientRef.current = {
+      origin: 'https://login.iris.to',
+      getSession: vi.fn(async () => { throw new SharedLoginUnavailableError('Bridge unavailable') }),
+      createEventSigner: vi.fn((expected: string) => ({
+        method: 'custom' as const,
+        getPublicKey: async () => expected,
+        signEvent: async (draft: EventTemplate) => finalizeEvent(draft, aliceSk),
+        nip44Encrypt: async () => 'enc',
+        nip44Decrypt: async () => 'dec',
+      })),
+      destroy: vi.fn(),
+    }
+
+    expect(await autoLogin()).toBe(true)
+    expect(get(identity)?.pubkey).toBe(alicePk)
+    expect(get(identity)?.isSharedLogin).toBe(true)
+    expect(get(identity)?.displayName).toBe('Alice')
+  })
+
+  it('preserves local privkey when switching to shared account, supports nsec login, localOnly logout, and removeAccount', async () => {
+    const storage = createMemoryStorage()
+    stubMeetOrigin(storage)
+
+    const aliceSk = generateSecretKey()
+    const alicePk = getPublicKey(aliceSk)
+    const fakeClient = createFakeSharedClient([{ sk: aliceSk, name: 'Alice' }])
+    mockedClientRef.current = fakeClient
+
+    // Start with an existing local privkey in iris-meet-identity.
+    const local = generateNewIdentity()
+    saveIdentity(local.privkey)
+    sharedLogin.selectLocalAccount(local.pubkey)
+    expect(await autoLogin()).toBe(true)
+    expect(get(identity)?.pubkey).toBe(local.pubkey)
+    expect(get(identity)?.isSharedLogin).toBe(false)
+
+    // Activate shared account -> local privkey must remain preserved and switchable.
+    await loginWithSharedAccount(alicePk, 'Alice')
+    expect(get(identity)?.pubkey).toBe(alicePk)
+    expect(get(identity)?.isSharedLogin).toBe(true)
+    expect(listSavedLocalAccounts().map((a) => a.pubkey)).toContain(local.pubkey)
+
+    // Switch back to preserved local account.
+    expect(await switchToLocalAccount(local.pubkey)).toBe(true)
+    expect(get(identity)?.pubkey).toBe(local.pubkey)
+    expect(get(identity)?.isSharedLogin).toBe(false)
+    expect(get(identity)?.canCopySecretKey).toBe(true)
+    expect(readSharedLoginSelection()).toEqual({ kind: 'local', pubkey: local.pubkey })
+
+    // Logging out of a local account must pass localOnly: true and NOT sign out login.iris.to globally.
+    logout()
+    expect(get(identity)).toBeNull()
+    expect(readSharedLoginSelection()).toEqual({ kind: 'signed_out' })
+    expect(fakeClient.signOut).not.toHaveBeenCalled()
+
+    // Signing in by pasting nsec works cleanly (imports to shared login when bridge is available).
+    const pasted = generateNewIdentity()
+    await loginWithSecretKey(pasted.nsec, 'Pasted')
+    expect(fakeClient.importNsec).toHaveBeenCalledWith(pasted.nsec, { name: 'Pasted' })
+    expect(get(identity)?.pubkey).toBe(pasted.pubkey)
+    expect(get(identity)?.isSharedLogin).toBe(true)
+
+    // Removing a shared account calls sharedLogin.removeAccount without signing out remaining accounts globally.
+    expect(await removeSharedAccount(pasted.pubkey)).toBe(true)
+    expect(fakeClient.removeAccount).toHaveBeenCalledWith(pasted.pubkey, expect.anything())
+    expect(fakeClient.signOut).not.toHaveBeenCalled()
+    expect(get(identity)).toBeNull()
+
+    // Local account removal clears saved local key.
+    const secondLocal = generateNewIdentity()
+    await loginWithSecretKey(secondLocal.nsec, 'Local 2', { localOnly: true })
+    expect(listSavedLocalAccounts().map((a) => a.pubkey)).toContain(secondLocal.pubkey)
+    expect(removeLocalAccount(secondLocal.pubkey)).toBe(true)
+    expect(listSavedLocalAccounts().map((a) => a.pubkey)).not.toContain(secondLocal.pubkey)
+    expect(get(identity)).toBeNull()
+    expect(fakeClient.signOut).not.toHaveBeenCalled()
   })
 })

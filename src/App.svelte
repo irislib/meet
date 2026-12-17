@@ -5,11 +5,29 @@
   import JoinMeeting from './components/JoinMeeting.svelte'
   import Avatar from './components/Avatar.svelte'
   import Name from './components/Name.svelte'
-  import ProfileSettings from '@iris/svelte-ui/ProfileSettings.svelte'
+  import ProfileSettings, { type SettingsProfile } from '@iris/svelte-ui/ProfileSettings.svelte'
   import { copyToClipboard } from '@iris/svelte-ui/clipboard'
+  import { coolName } from '@iris/svelte-ui/profile'
   import { nip19 } from 'nostr-tools'
-  import { identity, autoLogin, getLocalProfileNsec, logout } from './lib/identity'
-  import { getSharedLoginBackupUrl, getSharedLoginOrigin } from './lib/sharedLogin'
+  import {
+    identity,
+    autoLogin,
+    getLocalProfileNsec,
+    listSavedLocalAccounts,
+    loginWithSharedAccount,
+    logout,
+    removeLocalAccount,
+    removeSharedAccount,
+    switchToLocalAccount,
+    type SavedLocalAccount,
+  } from './lib/identity'
+  import {
+    getSharedLoginBackupUrl,
+    getSharedLoginOrigin,
+    isSharedLoginEnabled,
+    sharedLogin,
+    type SharedLoginAccount,
+  } from './lib/sharedLogin'
   import { parseMeetingFromHash, currentMeeting, leaveMeeting, type Meeting } from './lib/meeting'
 
   type View = 'login' | 'home' | 'meeting'
@@ -19,8 +37,15 @@
   let updateAvailable = false
   let logoutDialog: HTMLDialogElement
   let settingsDialog: HTMLDialogElement
+  let removeDialog: HTMLDialogElement
   let showSettings = false
+  let showAddAccount = false
   let showUserMenu = false
+  let sharedAccounts: SharedLoginAccount[] = []
+  let savedLocalAccounts: SavedLocalAccount[] = []
+  let pendingRemoveProfile: { pubkey: string; kind: 'shared' | 'local'; name: string } | null = null
+  let removeError = ''
+  let removing = false
   let meetingRoomPromise: Promise<typeof import('./components/MeetingRoom.svelte')> | null = null
   function loadMeetingRoom() {
     return meetingRoomPromise ??= import('./components/MeetingRoom.svelte').catch(error => {
@@ -28,11 +53,47 @@
       throw error
     })
   }
-  $: profiles = $identity ? [{
-    id: $identity.pubkey,
-    publicKey: nip19.npubEncode($identity.pubkey),
-    name: $identity.displayName ?? undefined,
-  }] : []
+  $: profileEntries = (() => {
+    const byPubkey = new Map<string, { profile: SettingsProfile; kind: 'shared' | 'local' }>()
+    if ($identity) {
+      const kind: 'shared' | 'local' = $identity.isSharedLogin ? 'shared' : 'local'
+      byPubkey.set($identity.pubkey, {
+        kind,
+        profile: {
+          id: $identity.pubkey,
+          publicKey: nip19.npubEncode($identity.pubkey),
+          name: $identity.displayName ?? undefined,
+          badge: kind === 'shared' ? 'Iris Login' : 'Local',
+        },
+      })
+    }
+    for (const shared of sharedAccounts) {
+      if (byPubkey.has(shared.pubkey)) continue
+      byPubkey.set(shared.pubkey, {
+        kind: 'shared',
+        profile: {
+          id: shared.pubkey,
+          publicKey: shared.npub,
+          name: shared.name ?? undefined,
+          badge: 'Iris Login',
+        },
+      })
+    }
+    for (const local of savedLocalAccounts) {
+      if (byPubkey.has(local.pubkey)) continue
+      byPubkey.set(local.pubkey, {
+        kind: 'local',
+        profile: {
+          id: local.pubkey,
+          publicKey: local.npub,
+          name: local.displayName ?? undefined,
+          badge: 'Local',
+        },
+      })
+    }
+    return [...byPubkey.values()]
+  })()
+  $: profiles = profileEntries.map(entry => entry.profile)
   const meetIconUrl = `${import.meta.env.BASE_URL}iris-meet-icon.svg`
 
   // Refresh idle pages when a release activates. In a room, let the attendee
@@ -47,10 +108,81 @@
     showUserMenu = false
   }
 
+  async function refreshAvailableProfiles() {
+    savedLocalAccounts = listSavedLocalAccounts()
+    if (!isSharedLoginEnabled()) {
+      sharedAccounts = []
+      return
+    }
+    try {
+      const session = await sharedLogin.getSession({ timeoutMs: 3_500 })
+      sharedAccounts = session.accounts
+    } catch {
+      // Keep last known list if bridge is temporarily unreachable.
+    }
+  }
+
   function openSettings() {
     showSettings = true
+    showAddAccount = false
+    removeError = ''
     settingsDialog.showModal()
     closeUserMenu()
+    void refreshAvailableProfiles()
+  }
+
+  async function handleSwitchProfile(pubkey: string) {
+    const entry = profileEntries.find(item => item.profile.id === pubkey)
+    if (!entry) throw new Error('Profile not found.')
+    if (entry.kind === 'shared') {
+      const shared = sharedAccounts.find(item => item.pubkey === pubkey)
+      await loginWithSharedAccount(pubkey, shared?.name ?? null)
+    } else {
+      const ok = await switchToLocalAccount(pubkey)
+      if (!ok) throw new Error('Could not switch to local profile.')
+    }
+    showAddAccount = false
+    await refreshAvailableProfiles()
+  }
+
+  function confirmRemoveProfile(pubkey: string) {
+    const entry = profileEntries.find(item => item.profile.id === pubkey)
+    if (!entry) return
+    removeError = ''
+    pendingRemoveProfile = {
+      pubkey,
+      kind: entry.kind,
+      name: entry.profile.name?.trim() || coolName(pubkey),
+    }
+    removeDialog.showModal()
+  }
+
+  async function handleConfirmRemoveProfile() {
+    if (!pendingRemoveProfile || removing) return
+    removing = true
+    removeError = ''
+    const target = pendingRemoveProfile
+    try {
+      const ok = target.kind === 'shared'
+        ? await removeSharedAccount(target.pubkey)
+        : removeLocalAccount(target.pubkey)
+      if (!ok) {
+        removeError = 'Could not remove this profile.'
+        return
+      }
+      removeDialog.close()
+      pendingRemoveProfile = null
+      await refreshAvailableProfiles()
+      if (!$identity) {
+        settingsDialog.close()
+        leaveMeeting()
+        view = 'login'
+      }
+    } catch {
+      removeError = 'Could not remove this profile.'
+    } finally {
+      removing = false
+    }
   }
 
   function confirmProfileSignOut(pubkey: string) {
@@ -207,7 +339,7 @@
         ></div>
       {/if}
 
-      <dialog bind:this={settingsDialog} on:close={() => showSettings = false} aria-labelledby="settings-title" class="m-auto w-11/12 max-w-lg rounded-xl bg-surface p-5 text-white backdrop:bg-black/60" style="--iris-settings-surface: #2d2d2d">
+      <dialog bind:this={settingsDialog} on:close={() => { showSettings = false; showAddAccount = false }} aria-labelledby="settings-title" class="m-auto w-11/12 max-w-lg rounded-xl bg-surface p-5 text-white backdrop:bg-black/60" style="--iris-settings-surface: #2d2d2d">
         <div class="mb-3 flex items-center justify-between gap-3">
           <h2 id="settings-title" class="text-lg font-semibold">Settings</h2>
           <form method="dialog">
@@ -219,22 +351,56 @@
             {profiles}
             activeProfileId={$identity?.pubkey ?? null}
             onSignOut={confirmProfileSignOut}
+            onSwitchProfile={handleSwitchProfile}
+            onRemoveProfile={confirmRemoveProfile}
             onCopySecretKey={$identity?.canCopySecretKey ? copyProfileSecretKey : undefined}
           >
             {#snippet profileName(profile)}<Name pubkey={profile.id} />{/snippet}
             {#snippet profileAvatar(profile)}<Avatar pubkey={profile.id} size={36} />{/snippet}
-            {#if $identity?.isSharedLogin}
-              <a
-                href={getSharedLoginBackupUrl(nip19.npubEncode($identity.pubkey), getSharedLoginOrigin())}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="btn-secondary w-full inline-flex items-center justify-center mt-3"
+            <div class="mt-3 space-y-2">
+              {#if $identity?.isSharedLogin}
+                <a
+                  href={getSharedLoginBackupUrl(nip19.npubEncode($identity.pubkey), getSharedLoginOrigin())}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn-secondary w-full inline-flex items-center justify-center"
+                >
+                  Back up on login.iris.to
+                </a>
+              {/if}
+              <button
+                type="button"
+                class="btn-secondary w-full"
+                on:click={() => { showAddAccount = !showAddAccount }}
               >
-                Back up on login.iris.to
-              </a>
-            {/if}
+                {showAddAccount ? 'Hide add profile' : 'Add another profile'}
+              </button>
+            </div>
           </ProfileSettings>
+          {#if showAddAccount}
+            <div class="mt-4 border-t border-surface-lighter pt-4">
+              <LoginForm on:login={() => { showAddAccount = false; void refreshAvailableProfiles() }} />
+            </div>
+          {/if}
         {/if}
+      </dialog>
+
+      <dialog bind:this={removeDialog} on:close={() => { pendingRemoveProfile = null; removeError = '' }} aria-labelledby="remove-profile-title" class="m-auto max-w-sm rounded-xl bg-surface p-5 text-white backdrop:bg-black/60">
+        <h2 id="remove-profile-title" class="text-lg font-semibold">Remove profile?</h2>
+        {#if pendingRemoveProfile}
+          <p class="mt-2 text-sm text-gray-300">
+            {pendingRemoveProfile.kind === 'shared'
+              ? `Remove ${pendingRemoveProfile.name} from Iris Login across Iris apps?`
+              : `Remove ${pendingRemoveProfile.name} from this browser?`}
+          </p>
+        {/if}
+        {#if removeError}
+          <p class="mt-2 text-sm text-red-400" role="alert">{removeError}</p>
+        {/if}
+        <div class="mt-5 flex justify-end gap-2">
+          <button type="button" class="btn-secondary" disabled={removing} on:click={() => removeDialog.close()}>Cancel</button>
+          <button type="button" class="btn-danger" disabled={removing} on:click={handleConfirmRemoveProfile}>{removing ? 'Removing…' : 'Remove'}</button>
+        </div>
       </dialog>
 
       <dialog bind:this={logoutDialog} aria-labelledby="logout-title" class="m-auto max-w-sm rounded-xl bg-surface p-5 text-white backdrop:bg-black/60">

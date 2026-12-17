@@ -23,9 +23,129 @@ export interface Identity {
 }
 
 const IDENTITY_STORAGE_KEY = 'iris-meet-identity'
+const LOCAL_KEYS_STORAGE_KEY = 'iris-meet-local-keys'
 const SHARED_IDENTITY_PREFIX = 'shared:'
+const HEX_SECRET_PATTERN = /^[0-9a-f]{64}$/i
+
+export interface SavedLocalAccount {
+  pubkey: string
+  npub: string
+  displayName: string | null
+}
 
 export const identity = writable<Identity | null>(null)
+
+function derivePubkeyFromHex(privkeyHex: string): string | null {
+  const normalized = privkeyHex.trim().toLowerCase()
+  if (!HEX_SECRET_PATTERN.test(normalized)) return null
+  const bytes = hexToBytes(normalized)
+  try {
+    return getPublicKey(bytes)
+  } catch {
+    return null
+  } finally {
+    bytes.fill(0)
+  }
+}
+
+function readStoredLocalKeyMap(): Map<string, string> {
+  const map = new Map<string, string>()
+  try {
+    const raw = localStorage.getItem(LOCAL_KEYS_STORAGE_KEY)
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (typeof item !== 'string') continue
+          const normalized = item.trim().toLowerCase()
+          const pubkey = derivePubkeyFromHex(normalized)
+          if (pubkey && !map.has(pubkey)) {
+            map.set(pubkey, normalized)
+          }
+        }
+      }
+    }
+  } catch { /* Storage is optional. */ }
+  return map
+}
+
+function writeStoredLocalKeyMap(map: Map<string, string>): void {
+  try {
+    if (map.size === 0) {
+      localStorage.removeItem(LOCAL_KEYS_STORAGE_KEY)
+    } else {
+      localStorage.setItem(LOCAL_KEYS_STORAGE_KEY, JSON.stringify([...map.values()]))
+    }
+  } catch { /* Storage is optional. */ }
+}
+
+function rememberLocalPrivkey(privkeyHex: string): void {
+  const normalized = privkeyHex.trim().toLowerCase()
+  const pubkey = derivePubkeyFromHex(normalized)
+  if (!pubkey) return
+  const map = readStoredLocalKeyMap()
+  if (map.get(pubkey) === normalized) return
+  map.set(pubkey, normalized)
+  writeStoredLocalKeyMap(map)
+}
+
+function removeLocalPrivkeyFromBackup(pubkey: string): boolean {
+  const normalized = pubkey.trim().toLowerCase()
+  const map = readStoredLocalKeyMap()
+  if (!map.delete(normalized)) return false
+  writeStoredLocalKeyMap(map)
+  return true
+}
+
+function preserveCurrentLocalPrivkey(): void {
+  const currentStored = loadStoredIdentity()
+  if (currentStored && HEX_SECRET_PATTERN.test(currentStored.trim())) {
+    rememberLocalPrivkey(currentStored)
+  }
+}
+
+export function listSavedLocalAccounts(): SavedLocalAccount[] {
+  const map = readStoredLocalKeyMap()
+  const currentStored = loadStoredIdentity()
+  if (currentStored && HEX_SECRET_PATTERN.test(currentStored.trim())) {
+    const normalized = currentStored.trim().toLowerCase()
+    const pubkey = derivePubkeyFromHex(normalized)
+    if (pubkey && !map.has(pubkey)) {
+      map.set(pubkey, normalized)
+    }
+  }
+  const accounts: SavedLocalAccount[] = []
+  for (const pubkey of map.keys()) {
+    accounts.push({
+      pubkey,
+      npub: nip19.npubEncode(pubkey),
+      displayName: resolveLocalProfileName(pubkey),
+    })
+  }
+  return accounts
+}
+
+export function parseSecretKeyHex(input: string): string {
+  const trimmed = input.trim()
+  if (HEX_SECRET_PATTERN.test(trimmed)) {
+    const normalized = trimmed.toLowerCase()
+    if (!derivePubkeyFromHex(normalized)) throw new Error('Invalid secret key')
+    return normalized
+  }
+  try {
+    const decoded = nip19.decode(trimmed)
+    if (decoded.type !== 'nsec') throw new Error('Invalid secret key')
+    const bytes = new Uint8Array(decoded.data as Uint8Array)
+    try {
+      getPublicKey(bytes)
+      return bytesToHex(bytes)
+    } finally {
+      bytes.fill(0)
+    }
+  } catch {
+    throw new Error('Invalid secret key')
+  }
+}
 
 export function generateNewIdentity(): { privkey: string; pubkey: string; nsec: string } {
   const privkeyBytes = generateSecretKey()
@@ -41,11 +161,17 @@ export function loadStoredIdentity(): string | null {
 }
 
 export function saveIdentity(privkeyHex: string): boolean {
+  if (HEX_SECRET_PATTERN.test(privkeyHex.trim())) {
+    rememberLocalPrivkey(privkeyHex)
+  } else {
+    preserveCurrentLocalPrivkey()
+  }
   try { localStorage.setItem(IDENTITY_STORAGE_KEY, privkeyHex); return true }
   catch { console.warn('Failed to save identity to localStorage'); return false }
 }
 
 export function saveSharedIdentity(ownerPubkey: string): boolean {
+  preserveCurrentLocalPrivkey()
   try { localStorage.setItem(IDENTITY_STORAGE_KEY, `${SHARED_IDENTITY_PREFIX}${ownerPubkey.toLowerCase()}`); return true }
   catch { console.warn('Failed to save shared identity to localStorage'); return false }
 }
@@ -166,6 +292,71 @@ export async function loginWithPrivkey(
   await activateLocalPrivkey(normalized, trimmedName, true)
 }
 
+export async function loginWithSecretKey(
+  input: string,
+  displayName: string | null = null,
+  options: { localOnly?: boolean } = {},
+): Promise<void> {
+  const privkeyHex = parseSecretKeyHex(input)
+  await loginWithPrivkey(privkeyHex, displayName, options)
+}
+
+export async function switchToLocalAccount(
+  pubkey: string,
+  displayName: string | null = null,
+): Promise<boolean> {
+  const normalized = pubkey.trim().toLowerCase()
+  const map = readStoredLocalKeyMap()
+  let privkeyHex = map.get(normalized) ?? null
+  if (!privkeyHex) {
+    const currentStored = loadStoredIdentity()
+    if (currentStored && HEX_SECRET_PATTERN.test(currentStored.trim()) && derivePubkeyFromHex(currentStored) === normalized) {
+      privkeyHex = currentStored.trim().toLowerCase()
+    }
+  }
+  if (!privkeyHex) return false
+  await activateLocalPrivkey(privkeyHex, displayName ?? resolveLocalProfileName(normalized), true)
+  return true
+}
+
+export function removeLocalAccount(pubkey: string): boolean {
+  const normalized = pubkey.trim().toLowerCase()
+  let removed = removeLocalPrivkeyFromBackup(normalized)
+  const currentStored = loadStoredIdentity()
+  if (currentStored && HEX_SECRET_PATTERN.test(currentStored.trim()) && derivePubkeyFromHex(currentStored) === normalized) {
+    clearStoredIdentity()
+    removed = true
+  }
+  if (!removed) return false
+
+  const current = get(identity)
+  if (current && !current.isSharedLogin && current.pubkey === normalized) {
+    identity.set(null)
+    clearStoredIdentity()
+    clearLocalProfile(normalized)
+    if (isSharedLoginEnabled()) {
+      void sharedLogin.signOut({ localOnly: true })
+    }
+  }
+  return true
+}
+
+export async function removeSharedAccount(pubkey: string): Promise<boolean> {
+  const normalized = pubkey.trim().toLowerCase()
+  if (!normalized || !isSharedLoginEnabled()) return false
+  const removed = await sharedLogin.removeAccount(normalized)
+  if (!removed) return false
+
+  const current = get(identity)
+  if (current?.isSharedLogin && current.pubkey === normalized) {
+    identity.set(null)
+    clearStoredIdentity()
+    clearLocalProfile(normalized)
+    void sharedLogin.signOut({ localOnly: true })
+  }
+  return true
+}
+
 export async function loginWithSharedAccount(pubkey: string, displayName: string | null = null): Promise<void> {
   const normalizedPubkey = pubkey.trim().toLowerCase()
   const sharedClient = getSharedLoginClient()
@@ -279,12 +470,19 @@ export async function autoLogin(displayName: string | null = null): Promise<bool
         clearLocalProfile(ownerPubkey)
         return false
       }
-      if (!resolution.unavailable) {
-        const kept = resolution.accounts.find((account) => account.pubkey === ownerPubkey)
-        if (kept && sharedLogin.readSelection()?.kind === 'shared') {
-          activateSharedAccount(kept, displayName ?? kept.name ?? resolveLocalProfileName(kept.pubkey))
-          return true
-        }
+      if (resolution.unavailable) {
+        const selection = sharedLogin.readSelection()
+        const cachedName = selection?.kind === 'shared' && selection.pubkey === ownerPubkey ? selection.name : undefined
+        activateSharedAccount(
+          { pubkey: ownerPubkey, name: cachedName },
+          displayName ?? cachedName ?? resolveLocalProfileName(ownerPubkey),
+        )
+        return true
+      }
+      const kept = resolution.accounts.find((account) => account.pubkey === ownerPubkey)
+      if (kept && sharedLogin.readSelection()?.kind === 'shared') {
+        activateSharedAccount(kept, displayName ?? kept.name ?? resolveLocalProfileName(kept.pubkey))
+        return true
       }
       return false
     }
@@ -335,12 +533,18 @@ export async function autoLogin(displayName: string | null = null): Promise<bool
 }
 
 export function logout(): void {
-  const pubkey = get(identity)?.pubkey
+  const current = get(identity)
+  const stored = loadStoredIdentity()
+  const pubkey = current?.pubkey
+  const isShared = current ? Boolean(current.isSharedLogin) : Boolean(stored?.startsWith(SHARED_IDENTITY_PREFIX))
+  if (!isShared && pubkey) {
+    removeLocalPrivkeyFromBackup(pubkey)
+  }
   identity.set(null)
   clearStoredIdentity()
   clearLocalProfile(pubkey)
   if (isSharedLoginEnabled()) {
-    void sharedLogin.signOut()
+    void sharedLogin.signOut(isShared ? undefined : { localOnly: true })
   }
 }
 

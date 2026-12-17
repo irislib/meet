@@ -1,13 +1,18 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from 'svelte'
+  import { coolName } from '@iris/svelte-ui/profile'
   import {
     createSharedIdentity,
     generateNewIdentity,
     hasNip07,
+    listSavedLocalAccounts,
     loginWithNip07,
     loginWithPrivkey,
     loginWithRemoteSigner,
+    loginWithSecretKey,
     loginWithSharedAccount,
+    switchToLocalAccount,
+    type SavedLocalAccount,
   } from '../lib/identity'
   import {
     isSharedLoginEnabled,
@@ -19,11 +24,13 @@
   const dispatch = createEventDispatcher()
 
   let displayName = ''
+  let secretInput = ''
   let existing = false
   let loading = false
   let error = ''
   let inputEl: HTMLInputElement
   let sharedAccounts: SharedLoginAccount[] = []
+  let localAccounts: SavedLocalAccount[] = []
 
   const supportsNip07 = hasNip07()
   const hasMeetingInUrl = isInMeeting()
@@ -34,6 +41,7 @@
     if (!isTouchDevice && inputEl) {
       inputEl.focus()
     }
+    localAccounts = listSavedLocalAccounts()
     if (isSharedLoginEnabled()) {
       void sharedLogin.getSession({ timeoutMs: 3_500 })
         .then(session => { sharedAccounts = session.accounts })
@@ -66,6 +74,22 @@
     }
   }
 
+  async function handleSecretKeyLogin() {
+    const trimmed = secretInput.trim()
+    if (!trimmed || loading) return
+    loading = true
+    error = ''
+    try {
+      await loginWithSecretKey(trimmed, displayName || null)
+      secretInput = ''
+      dispatch('login')
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'Invalid secret key'
+    } finally {
+      loading = false
+    }
+  }
+
   async function handleSharedAccountLogin(account: SharedLoginAccount) {
     if (loading) return
     loading = true
@@ -75,6 +99,25 @@
       dispatch('login')
     } catch (e) {
       error = e instanceof Error ? e.message : 'Failed to sign in with Iris Login'
+    } finally {
+      loading = false
+    }
+  }
+
+  async function handleLocalAccountLogin(account: SavedLocalAccount) {
+    if (loading) return
+    loading = true
+    error = ''
+    try {
+      const ok = await switchToLocalAccount(account.pubkey, account.displayName || displayName.trim() || null)
+      if (!ok) {
+        error = 'Saved local profile is no longer available'
+        localAccounts = listSavedLocalAccounts()
+        return
+      }
+      dispatch('login')
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'Failed to sign in with local profile'
     } finally {
       loading = false
     }
@@ -131,7 +174,25 @@
         {#if supportsNip07}
           <button class="btn-secondary w-full" on:click={handleNip07Login} disabled={loading}>Login with Extension</button>
         {/if}
-        <button class="btn-ghost w-full" on:click={() => existing = false} disabled={loading}>Back</button>
+        <form class="space-y-2 pt-1" on:submit|preventDefault={handleSecretKeyLogin}>
+          <label for="secretKey" class="block text-sm text-gray-400">
+            Secret key (nsec or hex)
+          </label>
+          <input
+            id="secretKey"
+            type="password"
+            bind:value={secretInput}
+            placeholder="nsec1..."
+            autocomplete="off"
+            spellcheck="false"
+            class="input-field"
+            disabled={loading}
+          />
+          <button type="submit" class="btn-secondary w-full" disabled={loading || !secretInput.trim()}>
+            Sign in with secret key
+          </button>
+        </form>
+        <button class="btn-ghost w-full" on:click={() => { existing = false; error = ''; secretInput = '' }} disabled={loading}>Back</button>
       {:else}
         {#each sharedAccounts as account (account.pubkey)}
           <button
@@ -139,13 +200,24 @@
             on:click={() => handleSharedAccountLogin(account)}
             disabled={loading}
           >
-            Continue as {account.name || `${account.npub.slice(0, 12)}…`}
+            Continue as {account.name || coolName(account.pubkey)}
           </button>
+        {/each}
+        {#each localAccounts as account (account.pubkey)}
+          {#if !sharedAccounts.some((shared) => shared.pubkey === account.pubkey)}
+            <button
+              class="btn-secondary w-full"
+              on:click={() => handleLocalAccountLogin(account)}
+              disabled={loading}
+            >
+              Continue as {account.displayName || coolName(account.pubkey)} (Local)
+            </button>
+          {/if}
         {/each}
         <button class="btn-primary w-full" on:click={handleGenerateIdentity} disabled={loading}>
           {hasMeetingInUrl ? 'Join Meeting' : 'Join'}
         </button>
-        <button class="btn-secondary w-full" on:click={() => existing = true} disabled={loading}>Already have a profile?</button>
+        <button class="btn-secondary w-full" on:click={() => { existing = true; error = '' }} disabled={loading}>Already have a profile?</button>
       {/if}
     </div>
   </div>
