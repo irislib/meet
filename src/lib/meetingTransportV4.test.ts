@@ -10,6 +10,7 @@ import {
   encodeCallV4,
   isCallV4Bundle,
   isCallV4Packet,
+  peekCallV4Header,
   senderTagFromPeer,
   type TrackId,
 } from '@iris/calls/protocolV4'
@@ -684,6 +685,70 @@ describe('IC04 MeetingTransport: receiver-driven subscriptions, blind forwarding
       expect(forgeries).toContainEqual({ sender: alicePeer, via: primary })
       // Bob automatically marked forging primary helper unhealthy and failed over to standby!
       expect(bob.metrics().activeHelpers[alicePeer]).toBe(standby)
+    } finally {
+      await Promise.all(transports.map(t => t.close()))
+    }
+  })
+
+  it('shards HD video across multiple helpers in a 16-peer room while keeping audio on 1 helper', { timeout: 15_000 }, async () => {
+    vi.useFakeTimers()
+    const net = meshNetwork()
+    const ids = await Promise.all(Array.from({ length: 16 }, () => generateIdentity()))
+    const peers = ids.map(id => canonicalPeer(toHex(id.publicKey)))
+    const presenterPeer = peers[0]
+    const receivedAudio = Array.from({ length: 16 }, () => 0)
+    const receivedHd = Array.from({ length: 16 }, () => 0)
+
+    // Peer 0 = presenter (mobile/non-helper), peers 1..4 = desktop helpers, peers 5..15 = mobile viewers.
+    const transports = peers.map((peer, idx) => new MeetingTransport(net.endpoint(peer), room, {
+      media: (_from, frame) => {
+        if (frame.trackId === TRACK_AUDIO) receivedAudio[idx]++
+        if (frame.trackId === TRACK_VIDEO_HIGH) receivedHd[idx]++
+      },
+    }, {
+      identity: ids[idx],
+      mobile: idx < 1 || idx > 4,
+      uplinkKbps: idx >= 1 && idx <= 4 ? 50_000 : 4_000,
+      maxFanout: idx >= 1 && idx <= 4 ? 16 : 0,
+    }))
+
+    try {
+      for (let i = 0; i < peers.length; i++) {
+        for (let j = 0; j < peers.length; j++) if (i !== j) transports[i].addPeer(peers[j])
+      }
+      transports[0].setState({ audioEnabled: true, videoEnabled: true, screenSharing: false })
+      for (let i = 1; i < peers.length; i++) {
+        transports[i].setViewport(presenterPeer)
+      }
+      await vi.advanceTimersByTimeAsync(150)
+
+      net.wireLog.length = 0
+      await transports[0].sendMedia({ kind: 1, trackId: TRACK_AUDIO, key: true, seq: 1, timestamp: 20_000, bytes: new Uint8Array(40).fill(0x11) })
+      await transports[0].sendMedia({ kind: 2, trackId: TRACK_VIDEO_HIGH, key: true, seq: 1, timestamp: 33_000, bytes: new Uint8Array(4500).fill(0x22) })
+      await vi.advanceTimersByTimeAsync(40)
+
+      const presenterAudioTargets = new Set(
+        net.wireLog
+          .filter(w => w.src === presenterPeer && isCallV4Packet(w.payload) && peekCallV4Header(w.payload)?.trackId === TRACK_AUDIO)
+          .map(w => w.dst),
+      )
+      const presenterHdTargets = new Set(
+        net.wireLog
+          .filter(w => w.src === presenterPeer && isCallV4Packet(w.payload) && peekCallV4Header(w.payload)?.trackId === TRACK_VIDEO_HIGH)
+          .map(w => w.dst),
+      )
+
+      // At 16 peers with 4 helpers: audio uses 1 helper (ceil(15/16)=1), HD shards across 3 helpers (ceil(15/5)=3)!
+      expect(presenterAudioTargets.size).toBe(1)
+      expect(presenterHdTargets.size).toBe(3)
+      // Audio helper is always a subset of HD upload helpers (zero extra links for listeners on helper #1).
+      for (const h of presenterAudioTargets) expect(presenterHdTargets.has(h)).toBe(true)
+
+      // All 15 remote peers received both the audio frame and the multi-fragment HD keyframe.
+      for (let i = 1; i < peers.length; i++) {
+        expect(receivedAudio[i]).toBeGreaterThanOrEqual(1)
+        expect(receivedHd[i]).toBeGreaterThanOrEqual(1)
+      }
     } finally {
       await Promise.all(transports.map(t => t.close()))
     }

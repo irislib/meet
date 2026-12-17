@@ -153,6 +153,7 @@ interface TrackFeedbackState {
   feedbackSequence: number
   subscribedAt: number
   lastHighest?: number
+  lastMediaVia?: string
 }
 
 interface Peer {
@@ -671,7 +672,8 @@ export class MeetingTransport {
     const canonical = canonicalPeer(peer)
     const state = this.peers.get(canonical)
     if (this.v4Enabled && state?.v4 && trackId) {
-      const target = state.lastMediaVia && state.lastMediaVia !== canonical ? state.lastMediaVia : canonical
+      const via = (trackId !== TRACK_AUDIO ? state.tracks[trackId].lastMediaVia : undefined) ?? state.lastMediaVia
+      const target = via && via !== canonical ? via : canonical
       this.send(target, { type: 'keyframe_v4', senderTag: senderTagFromPeer(canonical), trackId })
       return
     }
@@ -687,11 +689,19 @@ export class MeetingTransport {
   }
 
   private directSubTracksFor(peer: string, state: Peer): TrackId[] {
-    const route = this.topology?.listenerHelperForSender(peer, senderTagFromPeer(peer), this.localPeer)
-    if (route?.mode === 'assisted' && route.primary && route.primary !== this.localPeer && route.primary !== peer) {
-      return []
+    const tracks = subscriptionToTracks(state.localSub)
+    if (!this.topology || !tracks.length) return tracks
+    const tag = senderTagFromPeer(peer)
+    const direct: TrackId[] = []
+    for (const trackId of tracks) {
+      const route = (trackId === TRACK_VIDEO_HIGH || trackId === TRACK_SCREEN)
+        ? this.topology.listenerHelperForTrack(peer, tag, trackId, this.localPeer)
+        : this.topology.listenerHelperForSender(peer, tag, this.localPeer)
+      if (!(route.mode === 'assisted' && route.primary && route.primary !== this.localPeer && route.primary !== peer)) {
+        direct.push(trackId)
+      }
     }
-    return subscriptionToTracks(state.localSub)
+    return direct
   }
 
   private sendHello(peer: string) {
@@ -790,8 +800,24 @@ export class MeetingTransport {
       activeAudioPeers,
     })
 
-    // Group forwarder subscriptions by listener-sharded helper peer.
-    const byForwarder = new Map<string, ForwarderSubscriptionEntry[]>()
+    // Group forwarder subscriptions by track-aware listener-sharded helper peer
+    // (audio/low use default fanout=16; HD/screen shard aggressively at fanout=5).
+    const byForwarder = new Map<string, Map<number, { senderTag: number; senderPeer: string; tracks: TrackId[] }>>()
+    const addForwarderTracks = (fwd: string, tag: number, senderPeer: string, addTracks: TrackId[]) => {
+      if (!addTracks.length) return
+      let perSender = byForwarder.get(fwd)
+      if (!perSender) {
+        perSender = new Map()
+        byForwarder.set(fwd, perSender)
+      }
+      const existing = perSender.get(tag)
+      if (existing) {
+        for (const t of addTracks) if (!existing.tracks.includes(t)) existing.tracks.push(t)
+      } else {
+        perSender.set(tag, { senderTag: tag, senderPeer, tracks: [...addTracks] })
+      }
+    }
+
     for (const [peer, state] of this.peers) {
       const nextSub = desired.get(peer) ?? { audio: this.listenAudioEnabled, video: 'none', screen: false }
       const changed = !subscriptionsEqual(state.localSub, nextSub)
@@ -812,26 +838,47 @@ export class MeetingTransport {
           tState.subscribedAt = now
         }
       }
-      const route = this.topology?.listenerHelperForSender(peer, tag, this.localPeer, now)
 
-      if (route?.mode === 'assisted' && route.primary && route.primary !== this.localPeer && route.primary !== peer) {
-        let list = byForwarder.get(route.primary)
-        if (!list) {
-          list = []
-          byForwarder.set(route.primary, list)
+      const baseTracks: TrackId[] = []
+      const highTracks: TrackId[] = []
+      for (const t of tracks) {
+        if (t === TRACK_VIDEO_HIGH || t === TRACK_SCREEN) highTracks.push(t)
+        else baseTracks.push(t)
+      }
+
+      const directTracks: TrackId[] = []
+      const viaHelpers: string[] = []
+      const assignGroup = (group: TrackId[], highBitrate: boolean) => {
+        if (!group.length) return
+        const route = highBitrate
+          ? this.topology?.listenerHelperForTrack(peer, tag, group[0], this.localPeer, now)
+          : this.topology?.listenerHelperForSender(peer, tag, this.localPeer, now)
+        if (route?.mode === 'assisted' && route.primary && route.primary !== this.localPeer && route.primary !== peer) {
+          addForwarderTracks(route.primary, tag, peer, group)
+          if (!viaHelpers.includes(route.primary)) viaHelpers.push(route.primary)
+        } else {
+          for (const t of group) directTracks.push(t)
         }
-        list.push({ senderTag: tag, senderPeer: peer, tracks })
-        // Tell the direct sender we're pulling via forwarder so it stops direct duplicate uploads.
-        const directKey = `via:${route.primary}`
+      }
+      assignGroup(baseTracks, false)
+      assignGroup(highTracks, true)
+
+      if (viaHelpers.length > 0 && directTracks.length === 0) {
+        // Tell the direct sender we're pulling via forwarder(s) so it stops direct duplicate uploads.
+        const directKey = `via:${viaHelpers.join(',')}`
         if (changed || this.lastDirectSubSent.get(peer) !== directKey) {
           this.lastDirectSubSent.set(peer, directKey)
-          this.send(peer, { type: 'sub', tracks: [], via: route.primary })
+          this.send(peer, { type: 'sub', tracks: [], via: viaHelpers[0] })
         }
       } else {
-        const directKey = `direct:${tracks.join(',')}`
+        const directKey = viaHelpers.length > 0
+          ? `direct:${directTracks.join(',')}|via:${viaHelpers.join(',')}`
+          : `direct:${directTracks.join(',')}`
         if (changed || this.lastDirectSubSent.get(peer) !== directKey) {
           this.lastDirectSubSent.set(peer, directKey)
-          this.send(peer, { type: 'sub', tracks })
+          this.send(peer, viaHelpers.length > 0
+            ? { type: 'sub', tracks: directTracks, via: viaHelpers[0] }
+            : { type: 'sub', tracks: directTracks })
         }
       }
     }
@@ -845,7 +892,8 @@ export class MeetingTransport {
         this.lastForwarderEntries.delete(fwd)
         continue
       }
-      const entries = byForwarder.get(fwd) ?? []
+      const perSender = byForwarder.get(fwd)
+      const entries = perSender ? [...perSender.values()] : []
       const encoded = JSON.stringify(entries)
       if (this.lastForwarderSubSent.get(fwd) === encoded) continue
       if (entries.length) {
@@ -1058,11 +1106,15 @@ export class MeetingTransport {
     if (!this.topology || this.topology.mode(now) !== 'assisted') return undefined
     const helpers = this.topology.eligibleHelpers(now).filter(h => h !== senderPeer)
     if (helpers.length < 2) return undefined
-    const uploadHelpers = this.topology.senderUploadHelpers(senderPeer, senderTag, now)
-    const uploadSet = new Set(uploadHelpers)
     const poolSize = this.topology.recommendedHelperPoolSize()
     const pool = helpers.slice(0, Math.min(helpers.length, poolSize))
-    // Prefer an eligible helper strictly OFF the media forwarding path so the primary forwarder cannot suppress commits.
+    // Prefer an eligible helper strictly OFF the HD/audio media forwarding path so no active forwarder can suppress commits.
+    const hdUploadSet = new Set(this.topology.senderUploadHelpersForTrack(senderPeer, senderTag, TRACK_VIDEO_HIGH, now))
+    const offHdPath = pool.filter(h => !hdUploadSet.has(h))
+    if (offHdPath.length > 0) {
+      return offHdPath[(senderTag >>> 0) % offHdPath.length]
+    }
+    const uploadSet = new Set(this.topology.senderUploadHelpers(senderPeer, senderTag, now))
     const offPath = pool.filter(h => !uploadSet.has(h))
     if (offPath.length > 0) {
       return offPath[(senderTag >>> 0) % offPath.length]
@@ -1111,7 +1163,8 @@ export class MeetingTransport {
       if (!senderPeer) continue
       const state = this.peers.get(senderPeer)
       if (!state) continue
-      const hop = state.lastMediaVia || senderPeer
+      const via = (nack.trackId !== TRACK_AUDIO ? state.tracks[nack.trackId].lastMediaVia : undefined) ?? state.lastMediaVia
+      const hop = via || senderPeer
       this.nacksSent++
       this.send(hop, { type: 'nack_v4', ...nack })
     }
@@ -1132,12 +1185,12 @@ export class MeetingTransport {
     this.callbacks.keyframe?.(trackId)
   }
 
-  private isAuthorizedForwarderFor(fromPeer: string, senderTag: number, senderPeer: string): boolean {
+  private isAuthorizedForwarderFor(fromPeer: string, senderTag: number, senderPeer: string, trackId: TrackId): boolean {
     const entries = this.lastForwarderEntries.get(fromPeer)
     if (entries?.some(e => (e.senderTag >>> 0) === senderTag)) return true
-    const route = this.topology?.listenerHelperForSender(senderPeer, senderTag, this.localPeer)
+    const route = this.topology?.listenerHelperForTrack(senderPeer, senderTag, trackId, this.localPeer)
     if (route?.primary === fromPeer || route?.standby === fromPeer) return true
-    const uploadHelpers = this.topology?.senderUploadHelpers(senderPeer, senderTag)
+    const uploadHelpers = this.topology?.senderUploadHelpersForTrack(senderPeer, senderTag, trackId)
     return uploadHelpers?.includes(fromPeer) ?? false
   }
 
@@ -1491,7 +1544,7 @@ export class MeetingTransport {
     if (!senderPeer) return
     const state = this.peers.get(senderPeer)
     if (!state || !this.v4Receiver || !this.keyRing) return
-    if (fromPeer !== senderPeer && !this.isAuthorizedForwarderFor(fromPeer, senderTag, senderPeer)) return
+    if (fromPeer !== senderPeer && !this.isAuthorizedForwarderFor(fromPeer, senderTag, senderPeer, header.trackId)) return
 
     const assembled = this.v4Receiver.receive(payload)
     if (!assembled) return
@@ -1522,6 +1575,7 @@ export class MeetingTransport {
 
     if (assembled.trackId !== TRACK_AUDIO) {
       const tState = state.tracks[assembled.trackId]
+      tState.lastMediaVia = fromPeer
       tState.receivedFrames++
       tState.receivedBytes += plaintext.byteLength
     }
