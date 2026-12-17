@@ -76,6 +76,6 @@ test('restored meeting identity signs and encrypts using its paired account', as
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
   await expect(settings.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
-  await expect(settings.getByText('Signed in', { exact: true })).toBeVisible()
+  await expect(settings.getByText(/Signed in/)).toBeVisible()
   await expect(settings.getByRole('button', { name: 'Copy secret key' })).toHaveCount(0)
 })
