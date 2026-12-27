@@ -22,16 +22,16 @@ const releases = {
     "integrity": "sha512-UjdwSvLgEpTHY02fher7dd4G7Hv1KR7l2BajcYzhD9baD2krcJt2Y8BuCxE+b0upaLBtdx6iOjI7QRg+tMvz4w=="
   },
   "@iris/release-tools": {
-    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-release-tools-0.2.1.tgz",
-    "integrity": "sha512-Zjiioz4noJzdfMrv6KCZ/htXIxugX+NPYT1Hl3BxdvGtudaJ2HWt7zrJz604NhaYdaoAoRkdh638jCgN6nxWnw=="
+    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.64/iris-release-tools-0.2.2.tgz",
+    "integrity": "sha512-MABvRh0nGV99Yyl0HhV4Ujn7LJtfZ9aOL0WFGquNc2hpyx9c+0YLeSmuaT56VS6q245yeY5cJ4PybsZXHQwETA=="
   },
   "@iris/svelte-ui": {
-    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.56/iris-svelte-ui-0.3.6.tgz",
-    "integrity": "sha512-1efbmTYJAXd/wi5XcOqoxfYE9/lIGa/hcnamrd59HYRlIGiheit2rEJPf7t5SAoZKK/jOE5WrLO0qN/6009m9g=="
+    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.65/iris-svelte-ui-0.4.2.tgz",
+    "integrity": "sha512-9km0AApyBYDfcdx3IiGkQgouL63zZXkILZHT3haRWhufvySmMLI3wjruHb/z0816aoivLdDa4s/+lihuZhBZ3A=="
   },
   "@iris/identity": {
-    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.48/iris-identity-0.6.4.tgz",
-    "integrity": "sha512-t6s5MUSaxTRL+loldez19AOlDw4skZveG6269OfSwG/SDaC9gJEo2d4Q1kx0fTdrvmQquGfGHw1pddF/I11xyw=="
+    "url": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.61/iris-identity-0.6.6.tgz",
+    "integrity": "sha512-YrLgTMSCwtyHYv7dUqrG6QOF0bdtNWeWoqmyRb7WZvCovUNAXKEMV7/zzrN1OTZjz5COoykwkdWnitjl0wuf0w=="
   },
   "@hashtree/core": {
     "url": "https://github.com/mmalmi/hashtree/releases/download/hashtree-ts-runtime-v0.5.71/hashtree-core-0.4.6.tgz",

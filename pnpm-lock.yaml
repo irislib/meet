@@ -53,11 +53,11 @@ importers:
         specifier: https://github.com/mmalmi/iris-calls/releases/download/v0.1.3/iris-calls-0.1.8.tgz
         version: https://github.com/mmalmi/iris-calls/releases/download/v0.1.3/iris-calls-0.1.8.tgz(@fips/core@https://github.com/mmalmi/fips-ts/releases/download/runtime-v0.0.73/fips-core-0.0.68.tgz)(@noble/hashes@2.4.0)(nostr-tools@2.23.12(typescript@5.9.3))
       '@iris/identity':
-        specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.48/iris-identity-0.6.4.tgz
-        version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.48/iris-identity-0.6.4.tgz(nostr-social-graph@https://github.com/mmalmi/nostr-social-graph/releases/download/v4.4.2/nostr-social-graph-4.4.2.tgz(typescript@5.9.3))(typescript@5.9.3)
+        specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.61/iris-identity-0.6.6.tgz
+        version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.61/iris-identity-0.6.6.tgz(nostr-social-graph@https://github.com/mmalmi/nostr-social-graph/releases/download/v4.4.2/nostr-social-graph-4.4.2.tgz(typescript@5.9.3))(typescript@5.9.3)
       '@iris/svelte-ui':
-        specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.56/iris-svelte-ui-0.3.6.tgz
-        version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.56/iris-svelte-ui-0.3.6.tgz(svelte@5.60.2)
+        specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.65/iris-svelte-ui-0.4.2.tgz
+        version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.65/iris-svelte-ui-0.4.2.tgz(svelte@5.60.2)(typescript@5.9.3)
       '@noble/hashes':
         specifier: ^2.2.0
         version: 2.4.0
@@ -81,8 +81,8 @@ importers:
         specifier: ^1.2.24
         version: 1.2.30
       '@iris/release-tools':
-        specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-release-tools-0.2.1.tgz
-        version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-release-tools-0.2.1.tgz
+        specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.64/iris-release-tools-0.2.2.tgz
+        version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.64/iris-release-tools-0.2.2.tgz
       '@playwright/test':
         specifier: ^1.61.1
         version: 1.65.2
@@ -875,9 +875,9 @@ packages:
       '@noble/hashes': ^2.0.0
       nostr-tools: 2.23.12
 
-  '@iris/identity@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.48/iris-identity-0.6.4.tgz':
-    resolution: {integrity: sha512-t6s5MUSaxTRL+loldez19AOlDw4skZveG6269OfSwG/SDaC9gJEo2d4Q1kx0fTdrvmQquGfGHw1pddF/I11xyw==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.48/iris-identity-0.6.4.tgz}
-    version: 0.6.4
+  '@iris/identity@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.61/iris-identity-0.6.6.tgz':
+    resolution: {integrity: sha512-YrLgTMSCwtyHYv7dUqrG6QOF0bdtNWeWoqmyRb7WZvCovUNAXKEMV7/zzrN1OTZjz5COoykwkdWnitjl0wuf0w==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.61/iris-identity-0.6.6.tgz}
+    version: 0.6.6
     peerDependencies:
       nostr-social-graph: '*'
 
@@ -885,13 +885,13 @@ packages:
     resolution: {integrity: sha512-B6groCtJFzoSCQ66ovQhDkAHcSWtN/JBNyojYmxUOGm6wgi3p1oLZ5btbGby/qzMsBFLOh9uIJ4kJBVVuxHKeQ==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.15/iris-profile-events-0.2.0.tgz}
     version: 0.2.0
 
-  '@iris/release-tools@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-release-tools-0.2.1.tgz':
-    resolution: {integrity: sha512-Zjiioz4noJzdfMrv6KCZ/htXIxugX+NPYT1Hl3BxdvGtudaJ2HWt7zrJz604NhaYdaoAoRkdh638jCgN6nxWnw==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-release-tools-0.2.1.tgz}
-    version: 0.2.1
+  '@iris/release-tools@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.64/iris-release-tools-0.2.2.tgz':
+    resolution: {integrity: sha512-MABvRh0nGV99Yyl0HhV4Ujn7LJtfZ9aOL0WFGquNc2hpyx9c+0YLeSmuaT56VS6q245yeY5cJ4PybsZXHQwETA==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.64/iris-release-tools-0.2.2.tgz}
+    version: 0.2.2
 
-  '@iris/svelte-ui@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.56/iris-svelte-ui-0.3.6.tgz':
-    resolution: {integrity: sha512-1efbmTYJAXd/wi5XcOqoxfYE9/lIGa/hcnamrd59HYRlIGiheit2rEJPf7t5SAoZKK/jOE5WrLO0qN/6009m9g==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.56/iris-svelte-ui-0.3.6.tgz}
-    version: 0.3.6
+  '@iris/svelte-ui@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.65/iris-svelte-ui-0.4.2.tgz':
+    resolution: {integrity: sha512-9km0AApyBYDfcdx3IiGkQgouL63zZXkILZHT3haRWhufvySmMLI3wjruHb/z0816aoivLdDa4s/+lihuZhBZ3A==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.65/iris-svelte-ui-0.4.2.tgz}
+    version: 0.4.2
     peerDependencies:
       svelte: ^5.0.0
 
@@ -3604,7 +3604,7 @@ snapshots:
       '@noble/hashes': 2.4.0
       nostr-tools: 2.23.12(typescript@5.9.3)
 
-  '@iris/identity@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.48/iris-identity-0.6.4.tgz(nostr-social-graph@https://github.com/mmalmi/nostr-social-graph/releases/download/v4.4.2/nostr-social-graph-4.4.2.tgz(typescript@5.9.3))(typescript@5.9.3)':
+  '@iris/identity@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.61/iris-identity-0.6.6.tgz(nostr-social-graph@https://github.com/mmalmi/nostr-social-graph/releases/download/v4.4.2/nostr-social-graph-4.4.2.tgz(typescript@5.9.3))(typescript@5.9.3)':
     dependencies:
       nostr-social-graph: https://github.com/mmalmi/nostr-social-graph/releases/download/v4.4.2/nostr-social-graph-4.4.2.tgz(typescript@5.9.3)
       nostr-tools: 2.23.12(typescript@5.9.3)
@@ -3613,13 +3613,17 @@ snapshots:
 
   '@iris/profile-events@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.15/iris-profile-events-0.2.0.tgz': {}
 
-  '@iris/release-tools@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-release-tools-0.2.1.tgz': {}
+  '@iris/release-tools@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.64/iris-release-tools-0.2.2.tgz': {}
 
-  '@iris/svelte-ui@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.56/iris-svelte-ui-0.3.6.tgz(svelte@5.60.2)':
+  '@iris/svelte-ui@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.65/iris-svelte-ui-0.4.2.tgz(svelte@5.60.2)(typescript@5.9.3)':
     dependencies:
       '@iris/profile-events': https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.15/iris-profile-events-0.2.0.tgz
+      '@noble/hashes': 2.0.1
       minidenticons: 4.2.1
+      nostr-tools: 2.23.12(typescript@5.9.3)
       svelte: 5.60.2
+    transitivePeerDependencies:
+      - typescript
 
   '@isaacs/cliui@9.0.0': {}
 
